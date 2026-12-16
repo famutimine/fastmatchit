@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use fastmatchit, please cite it as below, and cite MatchIt (Ho, Imai, King and Stuart 2011), whose design it follows."
+title: "fastmatchit: fast, scalable matching for causal inference in Python"
+authors:
+  - family-names: Famutimi
+    given-names: Olubusayo Daniel
+version: 0.1.2
+date-released: 2026-12-15
+license: GPL-2.0-or-later
+repository-code: "https://github.com/famutimine/fastmatchit"
+keywords: [matching, propensity score, causal inference, MatchIt]
+references:
+  - type: article
+    title: "MatchIt: Nonparametric Preprocessing for Parametric Causal Inference"
+    authors:
+      - family-names: Ho
+        given-names: Daniel E.
+      - family-names: Imai
+        given-names: Kosuke
+      - family-names: King
+        given-names: Gary
+      - family-names: Stuart
+        given-names: Elizabeth A.
+    journal: "Journal of Statistical Software"
+    volume: 42
+    issue: 8
+    year: 2011
+    doi: 10.18637/jss.v042.i08

@@ -1,0 +1,87 @@
+{
+  "formula": "treat ~ x1 + x2 + x3 + x4 + x5 + x6 + b1 + cat",
+  "methods": {
+    "nearest": {
+      "py": {
+        "method": "nearest"
+      },
+      "r": "method = 'nearest'"
+    },
+    "nearest_caliper": {
+      "py": {
+        "method": "nearest",
+        "caliper": 0.1
+      },
+      "r": "method = 'nearest', caliper = 0.1"
+    },
+    "nearest_ratio2": {
+      "py": {
+        "method": "nearest",
+        "ratio": 2
+      },
+      "r": "method = 'nearest', ratio = 2"
+    },
+    "nearest_replace": {
+      "py": {
+        "method": "nearest",
+        "replace": true
+      },
+      "r": "method = 'nearest', replace = TRUE"
+    },
+    "nearest_exact": {
+      "py": {
+        "method": "nearest",
+        "exact": [
+          "cat"
+        ]
+      },
+      "r": "method = 'nearest', exact = ~cat"
+    },
+    "nearest_mahal": {
+      "py": {
+        "method": "nearest",
+        "distance": "mahalanobis"
+      },
+      "r": "method = 'nearest', distance = 'mahalanobis'"
+    },
+    "optimal": {
+      "py": {
+        "method": "optimal"
+      },
+      "r": "method = 'optimal'"
+    },
+    "full": {
+      "py": {
+        "method": "full"
+      },
+      "r": "method = 'full'"
+    },
+    "quick": {
+      "py": {
+        "method": "quick"
+      },
+      "r": "method = 'quick'"
+    },
+    "subclass": {
+      "py": {
+        "method": "subclass"
+      },
+      "r": "method = 'subclass'"
+    },
+    "cem": {
+      "py": {
+        "method": "cem",
+        "cutpoints": 4
+      },
+      "r": "method = 'cem', cutpoints = 4"
+    },
+    "summary": {
+      "py": {
+        "method": "nearest",
+        "_summary": true
+      },
+      "r": "method = 'nearest'",
+      "r_summary": true
+    }
+  }
+}

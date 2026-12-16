@@ -1,0 +1,7 @@
+# Python matching libraries compared with fastmatchit (versions tested)
+pymatchit-causal==0.6.1
+psmpy==0.3.16
+causalml==0.18.0
+cohortmatch==0.1.0
+psutil>=6.0
+# pysmatch==2.3.0 is installed with pip (its wheel has a duplicated file that uv refuses)

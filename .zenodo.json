@@ -1,0 +1,8 @@
+{
+  "title": "fastmatchit: fast, scalable matching for causal inference in Python",
+  "description": "A Python implementation of the matching methods of the R package MatchIt (nearest neighbor, optimal pair, optimal full, generalized full, genetic, exact, coarsened exact, cardinality and subclassification), with balance diagnostics, plots and effect estimation, designed for data with millions of units.",
+  "upload_type": "software",
+  "license": "GPL-2.0-or-later",
+  "creators": [{"name": "Famutimi, Olubusayo Daniel"}],
+  "keywords": ["matching", "propensity score", "causal inference", "MatchIt", "observational studies"]
+}

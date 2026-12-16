@@ -1,0 +1,163 @@
+# fastmatchit
+
+A Python port of R's **MatchIt**, built to scale. It covers every matching method,
+every distance option, and all balance summaries, plots and matched-data helpers. It
+gives the same results as R MatchIt 4.7.2 and runs on millions of rows.
+
+```python
+import fastmatchit as fm
+
+d = fm.load_lalonde()
+m = fm.matchit("treat ~ age + educ + race + married + nodegree + re74 + re75",
+               data=d, method="nearest", caliper=0.2, ratio=2)
+print(m)                              # like print(m) in R
+s = m.summary(improvement=True)       # summary(m, improvement = TRUE)
+s.plot()                              # Love plot
+m.plot(type="qq")                     # "qq", "ecdf", "density", "jitter", "histogram"
+md = m.match_data()                   # match.data()
+gm = m.get_matches()                  # get_matches()
+m.estimate_effect("re78")             # lm() + sandwich + avg_comparisons(), built in
+```
+
+## Install
+
+```bash
+uv pip install fastmatchit-0.1.1-py3-none-any.whl     # or: pip install ...
+```
+
+It runs on Windows, macOS and Linux with Python 3.10 or later. Dependencies: numpy,
+scipy, pandas, numba, formulaic, scikit-learn and matplotlib.
+
+## What's covered
+
+| R MatchIt | fastmatchit | Engine |
+|---|---|---|
+| `method = "nearest"` | `method="nearest"` | Numba greedy kernels; union-find "next free control" index; KD-trees for large multivariate problems |
+| `"optimal"` | `"optimal"` | Exact O(n log n) min-cost flow on a line for propensity scores; sparse assignment with LP-duality certificate otherwise; HiGHS for variable ratio |
+| `"full"` | `"full"` | Exact min-weight edge cover (certified sparse assignment); HiGHS on optmatch's network when min/max controls or omit fraction are set |
+| `"quick"` | `"quick"` | Port of quickmatch/scclust (nearest-neighbor graph plus inwards-updating seeds) |
+| `"genetic"` | `"genetic"` | GenMatch-style genetic algorithm; every fitness evaluation is a compiled match |
+| `"cem"` (with `k2k`) | `"cem"` | Sturges, FD, Scott, quantile or user cutpoints; `grouping`; `k2k` with any metric |
+| `"exact"` | `"exact"` | Hash strata |
+| `"cardinality"` | `"cardinality"` | Cardinality and profile matching as a MILP (HiGHS via scipy) |
+| `"subclass"` | `"subclass"` | Quantile subclasses plus R's `min.n` "scoot" rule |
+| `NULL` | `None` | Propensity score and discard only |
+
+**Distance options.** `glm` (links: logit, probit, cloglog, log, cauchit and their
+`linear.*` versions), `gam` (penalized splines with `s()` terms), `gbm`, `lasso`,
+`ridge`, `elasticnet` (CV with the 1-SE rule), `rpart`, `randomforest` (out-of-bag
+probabilities, as in R), `nnet` (`distance_options={"size": k}`), `cbps` (over-identified
+GMM), `bart` (compiled probit BART), `mahalanobis`, `robust_mahalanobis`, `euclidean`,
+`scaled_euclidean`, a numeric vector, or an N1×N0 / N×N distance matrix.
+
+**Arguments.** `estimand` (ATT/ATC/ATE), `exact`, `mahvars`, `antiexact`, `discard`,
+`reestimate`, `s_weights`, `replace`, `m_order` (largest, smallest, random, data,
+closest, farthest), `caliper` (distance and/or covariates, including negative values),
+`std_caliper`, `ratio`, `min_controls`/`max_controls`, `reuse_max`, `unit_id`,
+`normalize`, `include_obj`, `random_state`. Method-specific options go in as keywords
+(`subclass`, `min_n`, `cutpoints`, `grouping`, `k2k`, `k2k_method`, `tols`, `std_tols`,
+`time`, `omit_fraction`, `mean_controls`, `pop_size`, `max_generations`, ...).
+R-style dotted names such as `min.controls` also work.
+
+**Outputs.** `weights`, `subclass`, `distance`, `discarded`, `match_matrix`, `X`,
+`model`, `obj`, `q_cut`, `nn` (sample sizes), `summary()` (all MatchIt statistics:
+SMD, variance ratio, eCDF mean/max, standardized pair distance, % improvement,
+interactions, `addlvariables`, per-subclass tables), `plot()`, `match_data()`,
+`get_matches()`, `add_s_weights()`, `rbind_matchdata()`, and `mahalanobis_dist()` and
+related helpers.
+
+Formulas follow R: `"treat ~ age + I(age^2) + factor(married) + np.log(re74 + 1)"`.
+
+## Validation against R MatchIt 4.7.2 (Lalonde data)
+
+- **Identical to R** (weights, match matrix, and every number in the balance table):
+  nearest neighbor in 30 configurations (replacement, ratio, calipers on distance and
+  covariates, negative calipers, exact, mahvars, all four metrics, all `m.order`
+  options, ATC, discard/reestimate, `reuse.max`, variable ratio, antiexact, all links,
+  s.weights, unit.id), exact, CEM (including k2k with every metric), and subclass.
+- **Optimal and full:** total within-subclass distance is always **equal to or lower
+  than R's**. optmatch rounds distances (`tol = 0.001`); fastmatchit solves the problem
+  exactly. Matched counts are the same as R's.
+- **Quick:** identical except where nearest neighbors are exactly tied. Note: R
+  4.7.2's `quick` assigns subclasses to *discarded* units when `discard` is used;
+  fastmatchit doesn't.
+- **Genetic:** balance comparable to R's GenMatch, about 3× faster. The genetic
+  algorithm is stochastic, so individual matches differ.
+- **Cardinality:** the same optimal match size as R. When several subsets are equally
+  optimal, the chosen subset may differ.
+- **Propensity models** vs R: correlation 0.94-0.999 (BART 0.999, GAM 0.99).
+
+Run `pytest tests/` to repeat the checks against the saved R reference results (no R
+needed).
+
+## Speed
+
+Measured on a desktop PC (AMD Ryzen 5 5600G, 6 cores and 12 threads, 17 GB RAM, Windows 11)
+with Python 3.12 and R 4.6.1 (MatchIt 4.8.2, optmatch 0.10.8). The data are simulated with 8
+covariates (6 continuous, 1 binary, 1 four-level factor) and about 28% treated units. Times are
+seconds for one `matchit()` call, including propensity score estimation (`summary` times
+`summary()` alone). fastmatchit times are the median of 3 runs; each R run was limited to
+15 minutes. fastmatchit version 0.1.2.
+
+1,000,000 units (280,132 treated, 719,868 control):
+
+| Method | fastmatchit | R MatchIt | Speedup | Agreement |
+|---|---|---|---|---|
+| nearest | 1.51 s | 42.3 s | 28x | identical weights |
+| nearest, caliper 0.1 | 1.49 s | 8.73 s | 6x | identical weights |
+| nearest, 2:1 | 1.72 s | 675 s | 391x | identical weights |
+| nearest, with replacement | 1.15 s | 3.78 s | 3x | identical weights |
+| nearest, exact on a factor | 1.51 s | 205 s | 136x | identical weights |
+| nearest, Mahalanobis | 53.8 s | over 3 hours (time limit) * | over 200x | |
+| optimal pair | 2.20 s | out of memory already at 100,000 | | |
+| full | 6.86 s | out of memory already at 100,000 | | |
+| quick | 1.43 s | 9.73 s | 7x | identical weights |
+| subclass | 0.96 s | 4.18 s | 4x | identical weights |
+| cem | 0.48 s | 1.33 s | 3x | identical weights |
+| `summary()` | 5.05 s | 6.55 s | 1.3x | |
+
+\* Rerun once without the 15-minute limit and with a 3-hour limit instead. At 500,000 units R's
+Mahalanobis matching took 3,127 s against 16.3 s for fastmatchit (192x), with identical weights.
+
+Optimal and full matching at sizes R could handle: on 10,000 units, optimal pair matching took
+0.02 s (R: 7.3 s) and full matching 0.03 s (R: 157 s). Their matches had lower total distance
+than R's (by 0.1% and 29%), because optmatch rounds distances internally; an independent
+solver (scipy) confirms that fastmatchit's full match is the exact optimum.
+
+### 22 million units
+
+fastmatchit alone (R was not run at this size) on 2,000,000 treated and 20,000,000 control units
+with 20 covariates (16 continuous, 2 binary, 2 categorical), same PC, fastmatchit 0.1.2, one
+run per method:
+
+| Method | `matchit()` time | Peak memory |
+|---|---|---|
+| nearest (also with caliper, 2:1, replacement or exact on a factor) | 68 to 74 s | 5.4 GB |
+| optimal pair | 73 s | 5.8 GB |
+| full | 4.9 min | 8.6 GB |
+| quick | 76 s | 6.7 GB |
+| subclass | 60 s | 5.0 GB |
+| exact | 3.8 s | 4.3 GB |
+| cem | 42 s | 10.0 GB |
+| `summary()` after nearest | 5.1 min | 6.2 GB |
+| `estimate_effect()` after nearest | 6.2 s | 7.6 GB |
+
+Most of the time for the propensity score methods is the logistic regression on 22 million rows.
+The estimated effect was 1.9996 (standard error 0.0010) against a true simulated effect of 2.
+
+The complete results for 1,000 to 1,000,000 units, and the kit that reproduces them (fixed
+seed, data checksums, package versions), are in the benchmark folder.
+
+## Notes
+
+- `genetic` runs one full match per candidate. Cost ≈ `pop_size × generations ×
+  (one match)`, so lower `pop_size` for very large data.
+- `cardinality` is a MILP. It's exact, but solve time grows quickly with n; use `time=`
+  to cap it.
+- Constrained full matching (`min_controls`, `max_controls`, `omit_fraction`) and
+  variable-ratio optimal matching use an LP solver (HiGHS). They're exact, but slower
+  than the unconstrained paths at millions of rows.
+- `bart` is MCMC (75 trees × 4 chains by default). Use `distance_options=dict(n_chains=1)`
+  for speed.
+
+License: GPL-2.0-or-later (same as MatchIt).
