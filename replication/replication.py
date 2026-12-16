@@ -1,16 +1,17 @@
-"""Replication script for "fastmatchit: Fast, Scalable Matching for Causal Inference in Python".
+"""Replication script for "fastmatchit: Fast and Scalable Matching for Causal
+Inference in Python".
 
 Reproduces the tables and figures of the paper in about an hour on a 6-core desktop:
 
-  Part 1  Example on the Lalonde data: matching, balance table, Love plot, density plot,
-          treatment effect (Section "Illustration").
+  Part 1  Section 4 (Illustration): the code of the paper on the Lalonde data, with its
+          printed output and Figures 1 and 2.
   Part 2  Agreement with R MatchIt over 230 configurations on 5 datasets, using the stored
-          R reference results (Section "Validation"). With --run-r, the reference results are
+          R reference results (Section 5, Table 2). With --run-r, the reference results are
           first rebuilt with the R installed on this machine.
   Part 3  Speed against R MatchIt on simulated data with 1,000 to 100,000 units, one run per
-          cell, 15-minute limit per run (Section "Speed"). Needs R with MatchIt and optmatch;
-          without R only fastmatchit is timed.
-  Part 4  fastmatchit on 1,000,000 units (all methods) and the scale figure.
+          cell, 15-minute limit per run (Section 6, Table 3 and Figure 3). Needs R with
+          MatchIt and optmatch; without R only fastmatchit is timed.
+  Part 4  fastmatchit on 1,000,000 units, all methods (Table 3, fastmatchit column).
 
 Usage (from the repository root, after `pip install -e .`):
     python replication/replication.py              # parts 1, 2 and 4, and part 3 if R is found
@@ -19,7 +20,8 @@ Usage (from the repository root, after `pip install -e .`):
 
 Outputs are written to replication/output/. The full benchmark reported in the paper (up to
 22 million units, three repeats, R runs without time limit) is in benchmark/ (see
-benchmark/REPRODUCE.md); it takes several hours, mostly waiting for R.
+benchmark/REPRODUCE.md), together with the 22-million-unit test (Table 4) and the
+comparison with other Python packages (Table 5); it takes several hours, mostly waiting for R.
 """
 import argparse
 import json
@@ -55,25 +57,44 @@ def find_rscript():
 # --------------------------------------------------------------------------- part 1
 
 def part1():
+    """Section 4: the code of the illustration, run as printed in the paper."""
+    import contextlib
+    import io
     import matplotlib
     matplotlib.use("Agg")
     import fastmatchit as fm
-    log("Part 1: Lalonde example")
-    d = fm.load_lalonde()
-    f = "treat ~ age + educ + race + married + nodegree + re74 + re75"
-    m = fm.matchit(f, data=d, method="full", estimand="ATT")
-    s = m.summary()
-    s.sum_all.round(3).to_csv(OUT / "table1_balance_before.csv")
-    s.sum_matched.round(3).to_csv(OUT / "table1_balance_after.csv")
-    s.nn.to_csv(OUT / "table1_sample_sizes.csv")
-    s.plot(var_order="unmatched").savefig(OUT / "figure1_love_plot.pdf", bbox_inches="tight")
-    figs = m.plot(type="density", which_xs=["age", "re74", "race"])
-    (figs[0] if isinstance(figs, list) else figs).savefig(OUT / "figure2_density.pdf",
-                                                          bbox_inches="tight")
-    e = m.estimate_effect("re78")
-    e.to_frame().to_csv(OUT / "table2_effect.csv", index=False)
-    print(s)
-    print(e)
+    log("Part 1: Lalonde example (Section 4, Figures 1 and 2)")
+    pd.set_option("display.width", 78)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        lalonde = fm.load_lalonde()
+        print(lalonde.head(3))
+        f = "treat ~ age + educ + race + married + nodegree + re74 + re75"
+        m0 = fm.matchit(f, data=lalonde, method=None)
+        s0 = m0.summary()
+        cols = ["Means Treated", "Means Control", "Std. Mean Diff."]
+        print(s0.sum_all[cols].round(3))
+        m1 = fm.matchit(f, data=lalonde, method="nearest", distance="glm")
+        print(m1)
+        s1 = m1.summary(un=False)
+        print(s1.sum_matched[cols].round(3))
+        m2 = fm.matchit(f, data=lalonde, method="full", estimand="ATT")
+        s2 = m2.summary()
+        print(s2.sum_matched[cols].round(3))
+        print(s2.nn)
+        s2.plot().savefig(OUT / "figure1_love_plot.pdf", bbox_inches="tight")
+        m2.plot(type="density", which_xs=["age", "married", "re75"]).savefig(
+            OUT / "figure2_density.pdf", bbox_inches="tight")
+        print(m2.estimate_effect("re78"))
+        md = m2.match_data()
+        print(md[["treat", "re78", "distance", "weights", "subclass"]].head(4))
+        m3 = fm.matchit(f, data=lalonde, method="nearest",
+                        distance="mahalanobis", exact=["married"],
+                        caliper={"age": 0.25}, std_caliper=True)
+        print(m3)
+        print(m3.summary(un=False).nn)
+    (OUT / "section4_output.txt").write_text(buf.getvalue())
+    print(buf.getvalue())
 
 
 # --------------------------------------------------------------------------- part 2
@@ -90,24 +111,50 @@ def part2(run_r):
     r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                         str(ROOT / "tests" / "test_validation.py"), "-rA"],
                        capture_output=True, text=True)
-    (OUT / "table3_validation_log.txt").write_text(r.stdout[-200000:])
+    (OUT / "table2_validation_log.txt").write_text(r.stdout[-200000:])
     sys.path.insert(0, str(ROOT / "tests" / "validation"))
     sys.path.insert(0, str(ROOT / "tests"))
     import test_validation as tv
+    import fastmatchit as fm
     rows = []
     for ds, cfg in tv.CASES:
-        status = "passed" if f"[{ds}-{cfg['name']}]" in r.stdout and \
-            f"FAILED tests/test_validation.py::test_against_r[{ds}-{cfg['name']}]" not in r.stdout else "failed"
-        kind = ("equivalent (tie-breaking)" if (ds, cfg["name"]) in tv.TIE_SENSITIVE else
-                "alternative optimum" if (ds, cfg["name"]) in tv.ALT_OPTIMUM else
-                "total distance <= R" if cfg["check"] == "cost" else "identical")
+        ref = tv.REF[ds][cfg["name"]]
+        status = ("failed" if f"FAILED tests/test_validation.py::test_against_r[{ds}-{cfg['name']}]"
+                  in r.stdout else "passed")
+        if "error" in ref:
+            rows.append(dict(dataset=ds, configuration=cfg["name"], method=cfg["method"],
+                             outcome="both error", units_differing=None, distance_ratio=None,
+                             result=status))
+            continue
+        d = tv.data(ds)
+        formula = cfg["formula"] or tv.DATASETS[ds]["formula"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            m = fm.matchit(formula, data=d, method=cfg["method"], **cfg["py"])
+        rw = np.array([np.nan if v is None else v for v in ref["weights"]], float)
+        diff = int((np.abs(m.weights.to_numpy() - rw) > 1e-8).sum())
+        ratio = None
+        if diff == 0:
+            outcome = "identical weights"
+        elif cfg["check"] == "cost":
+            t = m.treat.to_numpy()
+            x = np.asarray(ref["distance"], float) if "distance" in ref else m.distance.to_numpy()
+            rsub = np.array([-1 if v is None else v - 1 for v in ref["subclass"]], int)
+            a_, b_ = tv._cost(np.asarray(m.subclass.cat.codes), x, t), tv._cost(rsub, x, t)
+            ratio = a_ / b_ if b_ > 0 else 1.0
+            outcome = "same distance" if abs(a_ - b_) <= 1e-9 * max(1.0, b_) else \
+                ("lower distance" if a_ < b_ else "higher distance")
+        else:
+            outcome = "tied distances"
         rows.append(dict(dataset=ds, configuration=cfg["name"], method=cfg["method"],
-                         criterion=kind, result=status))
+                         outcome=outcome, units_differing=diff, distance_ratio=ratio,
+                         result=status))
     t = pd.DataFrame(rows)
-    t.to_csv(OUT / "table3_validation.csv", index=False)
-    summ = t.groupby(["criterion", "result"]).size().unstack(fill_value=0)
-    summ.to_csv(OUT / "table3_validation_summary.csv")
+    t.to_csv(OUT / "table2_validation.csv", index=False)
+    summ = pd.crosstab(t["method"], t["outcome"], margins=True, margins_name="Total")
+    summ.to_csv(OUT / "table2_validation_summary.csv")
     print(summ)
+    print(t["result"].value_counts())
 
 
 # --------------------------------------------------------------------------- part 3
@@ -122,7 +169,7 @@ def part3(sizes, timeout):
     subprocess.run(cmd, check=True)
     for f in ("results.md", "results.csv", "speed.png", "speed.pdf", "environment.json"):
         if (bench / "results" / f).exists():
-            shutil.copy(bench / "results" / f, OUT / f"table4_{f}")
+            shutil.copy(bench / "results" / f, OUT / f"table3_figure3_{f}")
 
 
 # --------------------------------------------------------------------------- part 4
@@ -150,7 +197,7 @@ def part4(n):
             el = time.perf_counter() - t0
         rows.append(dict(method=key, seconds=round(el, 3), matched=int((m.weights > 0).sum())))
         log(f"  {key:16s} {el:8.2f} s")
-    pd.DataFrame(rows).to_csv(OUT / "table5_one_million.csv", index=False)
+    pd.DataFrame(rows).to_csv(OUT / "table3_fastmatchit_one_million.csv", index=False)
 
 
 def main():
