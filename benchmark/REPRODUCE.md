@@ -1,6 +1,7 @@
 # Reproducing the fastmatchit vs R MatchIt benchmark
 
-Everything needed to repeat the comparison is in this folder.
+Everything needed to repeat the comparison is in the `benchmark` folder of the
+[fastmatchit repository](https://github.com/famutimine/fastmatchit).
 
 ## What the benchmark does
 
@@ -26,19 +27,26 @@ Everything needed to repeat the comparison is in this folder.
 
 * Python via [uv](https://docs.astral.sh/uv/) (the script creates its own `.venv` and installs the
   pinned versions in `benchmark/requirements-bench.txt`).
-* R 4.4 or later. `benchmark/install_r_packages.R` tries MatchIt 4.7.2 and optmatch 0.10.8 and falls
+* R 4.4 or later. `benchmark/install_r_packages.R` tries MatchIt 4.8.2 and optmatch 0.10.8 and falls
   back to the current CRAN versions; the versions actually used are recorded in
   `results/environment.json` and `results/r_sessionInfo.txt`.
 
+## Getting the kit
+
+Clone the repository and run every command below from its root folder:
+
+    git clone https://github.com/famutimine/fastmatchit
+    cd fastmatchit
+
 ## Step 1: main comparison
 
-Windows: double-click `run_benchmark.bat`, or in PowerShell:
+Windows (PowerShell):
 
-    powershell -ExecutionPolicy Bypass -File run_benchmark.ps1
+    powershell -ExecutionPolicy Bypass -File benchmark\windows\run_benchmark.ps1
 
 macOS or Linux:
 
-    uv venv .venv && uv pip install --python .venv/bin/python fastmatchit-*.whl -r benchmark/requirements-bench.txt
+    uv venv .venv && uv pip install --python .venv/bin/python -e . -r benchmark/requirements-bench.txt
     Rscript benchmark/install_r_packages.R
     .venv/bin/python benchmark/run_benchmark.py
 
@@ -46,7 +54,16 @@ Options: `--sizes 1000 10000`, `--methods nearest optimal`, `--timeout 600`, `--
 
 ## Step 2: large-scale test and R cells without the time limit
 
-Windows: double-click `run_big_then_r_rerun.bat`. It does two things in order:
+Run after step 1. Windows (PowerShell):
+
+    powershell -ExecutionPolicy Bypass -File benchmark\windows\run_big_then_r_rerun.ps1
+
+macOS or Linux:
+
+    .venv/bin/python benchmark/big/run_big.py
+    .venv/bin/python benchmark/rerun_r_timeouts.py --timeout 10800 --include-skipped
+
+This does two things in order:
 
 1. **fastmatchit only, 2,000,000 treated and 20,000,000 control units, 20 covariates**
    (16 continuous, 2 binary, 2 categorical): `benchmark/big/run_big.py`. The data are generated in
@@ -55,13 +72,24 @@ Windows: double-click `run_big_then_r_rerun.bat`. It does two things in order:
    recorded. Results: `benchmark/big/results_big/`. R is not run at this size.
 2. **R cells that hit the 15-minute limit in step 1**, rerun once each with a 3-hour limit, together
    with larger sizes of the same method that were skipped because of the limit:
-   `benchmark/rerun_r_timeouts.py`. The script waits until 10:00 PM before starting this part.
-   Results: `benchmark/results/r_rerun.md` and `r_rerun.csv`.
+   `benchmark/rerun_r_timeouts.py`. Results: `benchmark/results/r_rerun.md` and `r_rerun.csv`.
+
+## Step 3: other Python matching libraries
+
+Compares fastmatchit with pymatchit-causal, cohortmatch, psmpy, pysmatch and causalml on the same
+data, in a separate environment (`.venv-pylibs`). Windows (PowerShell):
+
+    powershell -ExecutionPolicy Bypass -File benchmark\windows\run_pylibs.ps1
 
 macOS or Linux:
 
-    .venv/bin/python benchmark/big/run_big.py
-    .venv/bin/python benchmark/rerun_r_timeouts.py --timeout 10800 --include-skipped
+    uv venv .venv-pylibs && uv pip install --python .venv-pylibs/bin/python -e . -r benchmark/pylibs/requirements-pylibs.txt
+    .venv-pylibs/bin/python -m ensurepip && .venv-pylibs/bin/python -m pip install pysmatch==2.3.0
+    .venv-pylibs/bin/python benchmark/pylibs/run_pylibs.py
+
+pysmatch is installed with pip because its wheel contains a duplicated file that uv refuses.
+
+Results: `benchmark/pylibs/results_pylibs/`.
 
 ## Independent check of full matching optimality
 

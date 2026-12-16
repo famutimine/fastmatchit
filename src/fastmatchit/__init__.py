@@ -17,4 +17,4 @@ __all__ = ["matchit", "MatchIt", "match_data", "get_matches", "add_s_weights",
            "mahalanobis_dist", "scaled_euclidean_dist", "robust_mahalanobis_dist",
            "euclidean_dist", "load_lalonde", "estimate_effect", "EffectResult"]
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"

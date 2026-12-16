@@ -2,7 +2,8 @@
 
 A Python port of R's **MatchIt**, built to scale. It covers every matching method,
 every distance option, and all balance summaries, plots and matched-data helpers. It
-gives the same results as R MatchIt 4.7.2 and runs on millions of rows.
+gives the same results as R MatchIt (checked against versions 4.7.2 and 4.8.2) and runs on
+millions of rows.
 
 ```python
 import fastmatchit as fm
@@ -22,8 +23,11 @@ m.estimate_effect("re78")             # lm() + sandwich + avg_comparisons(), bui
 ## Install
 
 ```bash
-uv pip install fastmatchit-0.1.1-py3-none-any.whl     # or: pip install ...
+pip install fastmatchit
 ```
+
+With uv, use `uv add fastmatchit` in a uv project, or `uv pip install fastmatchit` in any
+environment.
 
 It runs on Windows, macOS and Linux with Python 3.10 or later. Dependencies: numpy,
 scipy, pandas, numba, formulaic, scikit-learn and matplotlib.
@@ -87,8 +91,10 @@ Formulas follow R: `"treat ~ age + I(age^2) + factor(married) + np.log(re74 + 1)
   optimal, the chosen subset may differ.
 - **Propensity models** vs R: correlation 0.94-0.999 (BART 0.999, GAM 0.99).
 
-Run `pytest tests/` to repeat the checks against the saved R reference results (no R
-needed).
+A second suite compares 46 matching setups on 5 datasets with R MatchIt 4.8.2 (230 checks,
+all passing); the [validation notes](https://github.com/famutimine/fastmatchit/tree/main/tests/validation) list the criteria and the
+known differences. To repeat all checks against the saved R reference results (no R needed),
+clone the [GitHub repository](https://github.com/famutimine/fastmatchit) and run `pytest tests/`.
 
 ## Speed
 
@@ -146,7 +152,8 @@ Most of the time for the propensity score methods is the logistic regression on 
 The estimated effect was 1.9996 (standard error 0.0010) against a true simulated effect of 2.
 
 The complete results for 1,000 to 1,000,000 units, and the kit that reproduces them (fixed
-seed, data checksums, package versions), are in the benchmark folder.
+seed, data checksums, package versions), are in the
+[benchmark folder of the GitHub repository](https://github.com/famutimine/fastmatchit/tree/main/benchmark).
 
 ## Notes
 
@@ -159,5 +166,8 @@ seed, data checksums, package versions), are in the benchmark folder.
   than the unconstrained paths at millions of rows.
 - `bart` is MCMC (75 trees × 4 chains by default). Use `distance_options=dict(n_chains=1)`
   for speed.
+
+The [usage guide](https://github.com/famutimine/fastmatchit/blob/main/docs/USAGE.md) covers every method, option and plot, with
+the matching R code for each.
 
 License: GPL-2.0-or-later (same as MatchIt).

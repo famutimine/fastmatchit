@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 (2026-12-15)
+
+* Documentation only: the install instructions now use `pip install fastmatchit` and
+  `uv add fastmatchit`, and links to the benchmark kit, the tests and the usage guide point
+  to the GitHub repository, so they work on PyPI. The code is the same as 0.1.2.
+
 ## 0.1.2 (2026-12-15)
 
 * Lower memory use for large data (tens of millions of rows): the propensity score model

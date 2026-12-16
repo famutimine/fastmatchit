@@ -25,7 +25,9 @@ Contents
 
 ```text
 pip install fastmatchit
-# or, with uv:
+# or, in a uv project:
+uv add fastmatchit
+# or, with uv in any environment:
 uv pip install fastmatchit
 ```
 
