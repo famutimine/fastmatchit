@@ -69,6 +69,10 @@ def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
             raise ValueError(f"method must be one of {METHODS} or None")
 
     lhs, rhs = D.split_formula(formula)
+    rhs_expanded = D.expand_dot(lhs, rhs, data.columns)
+    if rhs_expanded != rhs:
+        rhs = rhs_expanded
+        formula = f"{lhs} ~ {rhs}"
     if lhs not in data.columns:
         tr = D.model_frame(lhs, data).iloc[:, 0]
     else:

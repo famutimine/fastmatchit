@@ -62,6 +62,21 @@ m2 = fm.matchit(
 )
 ```
 
+As in R, `.` stands for every column of `data` except the treatment, and `- name` removes a
+column. This uses every column except the outcome `re78`:
+
+```python
+m3 = fm.matchit("treat ~ . - re78", data=lalonde)
+```
+
+To remove several columns, write `- a - b - c` or, as in R, `- (a + b + c)`:
+
+```python
+m4 = fm.matchit("treat ~ . - (re75 + re78)", data=lalonde)
+```
+
+`m3.formula` shows the expanded formula.
+
 ## 3. Reading the result
 
 ```python

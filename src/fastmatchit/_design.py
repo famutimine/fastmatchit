@@ -40,6 +40,71 @@ def split_formula(formula: str):
     return lhs.strip(), rhs.strip()
 
 
+_DOT = re.compile(r"(?<![\w.])\.(?![\w.(])")
+
+
+def _top_level_terms(rhs: str):
+    """Split a right-hand side at top-level + and - into (sign, text) pairs."""
+    out, depth, cur, sign = [], 0, "", "+"
+    for ch in rhs:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        if depth == 0 and ch in "+-":
+            if cur.strip():
+                out.append((sign, cur.strip()))
+            cur, sign = "", ch
+            continue
+        cur += ch
+    if cur.strip():
+        out.append((sign, cur.strip()))
+    return out
+
+
+def expand_dot(lhs: str, rhs: str, columns) -> str:
+    """Expand R's `.` (every column not on the left-hand side) and apply `- name` removals.
+
+    `treat ~ . - id` becomes `treat ~ x1 + x2 + ...` without `id`, as in R. A right-hand side
+    without a standalone `.` is returned unchanged.
+    """
+    if not _DOT.search(rhs):
+        return rhs
+    cols = [str(c) for c in columns]
+    used_lhs = {c for c in cols if re.search(r"(?<![\w.])" + re.escape(c) + r"(?![\w.])", lhs)}
+    terms = _top_level_terms(rhs)
+    if any(t == "." and sg == "-" for sg, t in terms):
+        raise ValueError("`- .` is not supported in a formula")
+    def _names(t):
+        # `- x`, or R's grouped `- (x + y + z)`, when every name is a column of `data`
+        inner = t[1:-1] if t.startswith("(") and t.endswith(")") else t
+        names = [u.strip().strip("`") for u in inner.split("+")]
+        return names if all(u in cols for u in names) else None
+
+    removed = set()
+    for sg, t in terms:
+        if sg == "-" and _names(t):
+            removed.update(_names(t))
+    keep, extra = [], []
+    for sg, t in terms:
+        if sg == "+" and t == ".":
+            keep.extend(c for c in cols if c not in used_lhs)
+        elif sg == "+":
+            keep.append(t)
+        elif not _names(t):
+            extra.append("- " + t)
+    seen, parts = set(), []
+    for t in keep:
+        name = t.strip("`")
+        if name in removed or name in seen:
+            continue
+        seen.add(name)
+        parts.append(t if (t != name or _NAME.match(name) or name not in cols) else "`" + name + "`")
+    if not parts:
+        raise ValueError("no covariates are left after expanding `.` in the formula")
+    return " + ".join(parts) + ("" if not extra else " " + " ".join(extra))
+
+
 def extract_smooth_terms(rhs: str):
     """Remove mgcv-style s()/te()/ti() terms, returning the 'fake' rhs and the smooth specs."""
     smooths = []

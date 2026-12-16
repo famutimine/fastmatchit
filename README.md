@@ -92,7 +92,8 @@ interactions, `addlvariables`, per-subclass tables), `plot()`, `match_data()`,
 `get_matches()`, `add_s_weights()`, `rbind_matchdata()`, and `mahalanobis_dist()` and
 related helpers.
 
-Formulas follow R: `"treat ~ age + I(age^2) + factor(married) + np.log(re74 + 1)"`.
+Formulas follow R: `"treat ~ age + I(age^2) + factor(married) + np.log(re74 + 1)"`, and
+`"treat ~ . - (id + re78)"` uses every column except `id` and `re78`.
 
 ## Validation against R MatchIt 4.7.2 (Lalonde data)
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 (2026-12-15)
+
+* Formulas accept R's `.` for every column except the treatment, with `- name` to remove
+  columns, e.g. `"treat ~ . - id - re78"` or `"treat ~ . - (id + re78)"`. The stored
+  formula (`m.formula`) shows the expansion.
+
 ## 0.1.4 (2026-12-15)
 
 * Documentation only: the README gains a Motivation section, a DOI badge (Zenodo) and a PyPI
