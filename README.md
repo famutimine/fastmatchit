@@ -36,7 +36,7 @@ and registries with millions of patients. Three gaps motivated fastmatchit:
    MatchIt's algorithms, defaults and tie rules, so the same call gives the same weights.
 2. **Scale.** At 1,000,000 units, none of those five libraries (including pymatchit-causal)
    finished 1:1 nearest neighbor matching without replacement: each ran out of memory or hit the
-   time limit. fastmatchit took 1.7 seconds and returned R's weights. R MatchIt itself needs
+   time limit. fastmatchit took 1.9 seconds and returned R's weights. R MatchIt itself needs
    minutes to hours for several methods at that size, and its optimal and full matching ran out
    of memory at 100,000 units.
 3. **One workflow.** Moving data to R and back adds steps, copies of sensitive data and room for
@@ -121,62 +121,70 @@ clone the [GitHub repository](https://github.com/famutimine/fastmatchit) and run
 
 ## Speed
 
-Measured on a desktop PC (AMD Ryzen 5 5600G, 6 cores and 12 threads, 17 GB RAM, Windows 11)
-with Python 3.12 and R 4.6.1 (MatchIt 4.8.2, optmatch 0.10.8). The data are simulated with 8
-covariates (6 continuous, 1 binary, 1 four-level factor) and about 28% treated units. Times are
-seconds for one `matchit()` call, including propensity score estimation (`summary` times
-`summary()` alone). fastmatchit times are the median of 3 runs; each R run was limited to
-15 minutes. fastmatchit version 0.1.2.
+Measured on a desktop PC (AMD Ryzen 5 5600G, 6 cores and 12 threads, 16 GiB RAM, Windows 11)
+with Python 3.12 and R 4.6.1 (MatchIt 4.8.2, optmatch 0.10.8), fastmatchit 0.1.5. The data are
+simulated with 8 covariates (6 continuous, 1 binary, 1 four-level factor) and about 28% treated
+units. Times are seconds for one `matchit()` call, including propensity score estimation
+(`summary` times `summary()` alone). R uses one thread (CRAN's reference BLAS), so fastmatchit
+was also limited to one thread; with all 12 threads its times changed by at most 11%.
+fastmatchit times are the median of 3 runs; R times are the median of 3 runs up to 100,000
+units and one run above. Each R run was limited to 15 minutes.
 
 1,000,000 units (280,132 treated, 719,868 control):
 
 | Method | fastmatchit | R MatchIt | Speedup | Agreement |
 |---|---|---|---|---|
-| nearest | 1.51 s | 42.3 s | 28x | identical weights |
-| nearest, caliper 0.1 | 1.49 s | 8.73 s | 6x | identical weights |
-| nearest, 2:1 | 1.72 s | 675 s | 391x | identical weights |
-| nearest, with replacement | 1.15 s | 3.78 s | 3x | identical weights |
-| nearest, exact on a factor | 1.51 s | 205 s | 136x | identical weights |
-| nearest, Mahalanobis | 53.8 s | over 3 hours (time limit) * | over 200x | |
-| optimal pair | 2.20 s | out of memory already at 100,000 | | |
-| full | 6.86 s | out of memory already at 100,000 | | |
-| quick | 1.43 s | 9.73 s | 7x | identical weights |
-| subclass | 0.96 s | 4.18 s | 4x | identical weights |
-| cem | 0.48 s | 1.33 s | 3x | identical weights |
-| `summary()` | 5.05 s | 6.55 s | 1.3x | |
+| nearest | 1.93 s | 42.3 s | 22x | identical weights |
+| nearest, caliper 0.1 | 1.89 s | 8.73 s | 5x | identical weights |
+| nearest, 2:1 | 2.22 s | 675 s | 304x | identical weights |
+| nearest, with replacement | 1.77 s | 3.78 s | 2x | identical weights |
+| nearest, exact on a factor | 1.95 s | 205 s | 105x | identical weights |
+| nearest, Mahalanobis | 54.2 s | over 3 hours (time limit) * | over 199x | |
+| optimal pair | 2.64 s | out of memory already at 100,000 | | |
+| full | 7.37 s | out of memory already at 100,000 | | |
+| quick | 1.93 s | 9.73 s | 5x | identical weights |
+| subclass | 1.44 s | 4.18 s | 3x | identical weights |
+| cem | 0.50 s | 1.33 s | 3x | identical weights |
+| `summary()` | 5.00 s | 6.55 s | 1.3x | |
 
 \* Rerun once without the 15-minute limit and with a 3-hour limit instead. At 500,000 units R's
-Mahalanobis matching took 3,127 s against 16.3 s for fastmatchit (192x), with identical weights.
+Mahalanobis matching took 3,127 s against 16.7 s for fastmatchit (188x), with identical weights.
 
 Optimal and full matching at sizes R could handle: on 10,000 units, optimal pair matching took
-0.02 s (R: 7.3 s) and full matching 0.03 s (R: 157 s). Their matches had lower total distance
+0.025 s (R: 6.5 s) and full matching 0.029 s (R: 148 s). Their matches had lower total distance
 than R's (by 0.1% and 29%), because optmatch rounds distances internally; an independent
 solver (scipy) confirms that fastmatchit's full match is the exact optimum.
+
+Start-up: `import fastmatchit` takes about 2 s. The first call of a method compiles its kernels
+(3 to 7 s on first use after installing, 0.3 to 0.4 s in later sessions, when the compiled code
+is cached on disk); later calls are not slowed. The times above exclude this, as R's exclude
+loading MatchIt.
 
 ### 22 million units
 
 fastmatchit alone (R was not run at this size) on 2,000,000 treated and 20,000,000 control units
-with 20 covariates (16 continuous, 2 binary, 2 categorical), same PC, fastmatchit 0.1.2, one
+with 20 covariates (16 continuous, 2 binary, 2 categorical), same PC, fastmatchit 0.1.5, one
 run per method:
 
 | Method | `matchit()` time | Peak memory |
 |---|---|---|
-| nearest (also with caliper, 2:1, replacement or exact on a factor) | 68 to 74 s | 5.4 GB |
-| optimal pair | 73 s | 5.8 GB |
-| full | 4.9 min | 8.6 GB |
-| quick | 76 s | 6.7 GB |
-| subclass | 60 s | 5.0 GB |
-| exact | 3.8 s | 4.3 GB |
-| cem | 42 s | 10.0 GB |
-| `summary()` after nearest | 5.1 min | 6.2 GB |
-| `estimate_effect()` after nearest | 6.2 s | 7.6 GB |
+| nearest (also with caliper, 2:1, replacement or exact on a factor) | 77 to 83 s | 5.4 GiB |
+| optimal pair | 84 s | 5.8 GiB |
+| full | 5.0 min | 8.3 GiB |
+| quick | 86 s | 6.7 GiB |
+| subclass | 71 s | 5.1 GiB |
+| exact | 3.8 s | 4.3 GiB |
+| cem | 43 s | 9.5 GiB |
+| `summary()` after nearest | 5.1 min | 6.1 GiB |
+| `estimate_effect()` after nearest | 6.5 s | 7.6 GiB |
 
 Most of the time for the propensity score methods is the logistic regression on 22 million rows.
 The estimated effect was 1.9996 (standard error 0.0010) against a true simulated effect of 2.
 
-The complete results for 1,000 to 1,000,000 units, and the kit that reproduces them (fixed
+The complete results (including the run with 12 threads), and the kit that reproduces them (fixed
 seed, data checksums, package versions), are in the
-[benchmark folder of the GitHub repository](https://github.com/famutimine/fastmatchit/tree/main/benchmark).
+[benchmark folder of the GitHub repository](https://github.com/famutimine/fastmatchit/tree/main/benchmark);
+the results reported in the paper are in `benchmark/results_paper`.
 
 ## Notes
 

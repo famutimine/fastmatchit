@@ -1,0 +1,20 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "AMD Ryzen 5 5600G with Radeon Graphics",
+  "cpu_count": 12,
+  "python": "3.12.9",
+  "date": "2026-12-16 06:32",
+  "threads": "default (all)",
+  "python_repeats": 3,
+  "r_repeats": "1 up to n = 100,000, 1 above",
+  "ram_gb": 17.0,
+  "physical_cores": 6,
+  "fastmatchit": "0.1.5",
+  "numba": "0.68.1",
+  "numpy": "2.5.3",
+  "scipy": "1.18.1",
+  "R": "R version 4.6.1 (2026-06-24 ucrt)",
+  "MatchIt": "4.8.2",
+  "optmatch": "0.10.8",
+  "r_results_from": "run of 2026-12-16 06:06 for n > 0"
+}

@@ -1,0 +1,3 @@
+n,method,started,limit_seconds,r_status,r_seconds,process_wall_seconds,agreement,py_seconds,speedup
+500000,nearest_mahal,2026-12-15 08:24,10800,ok,3127.41,3135.2,identical weights,16.18521320000582,193.22637035135722
+1000000,nearest_mahal,2026-12-15 09:16,10800,timeout,,12905.3,,,

@@ -1,0 +1,145 @@
+n,library,method,status,seconds,n_matched,max_abs_smd,vs_R,same_units_as_R
+1000,pymatchit-causal,nearest,ok,0.18243620000430383,576.0,0.1481,identical weights,True
+1000,pymatchit-causal,nearest_caliper,ok,0.15442249999614432,518.0,0.1138,identical weights,True
+1000,pymatchit-causal,nearest_ratio2,ok,0.1875512999977218,864.0,0.3528,same weights up to a constant per group,True
+1000,pymatchit-causal,nearest_replace,ok,0.07081880001351237,480.0,0.15,same weights up to a constant per group,True
+1000,pymatchit-causal,nearest_exact,ok,0.1980654999933904,576.0,0.1188,identical weights,True
+1000,pymatchit-causal,nearest_mahal,ok,0.07758389999798965,576.0,0.2967,"weights differ (max 1, 18 units)",False
+1000,pymatchit-causal,optimal,ok,0.07147759999497794,576.0,0.1261,total distance py/R = 0.998662,False
+1000,pymatchit-causal,full,ok,0.08612589999393094,1000.0,0.0788,total distance py/R = 0.981952,True
+1000,pymatchit-causal,subclass,ok,0.048492300003999844,1000.0,0.0572,same weights up to a constant per group,True
+1000,pymatchit-causal,cem,ok,0.3227195999934338,196.0,0.1281,same weights up to a constant per group,True
+1000,psmpy,nearest,ok,0.6565791000030003,576.0,0.1273,"weights differ (max 1, 162 units)",False
+1000,psmpy,nearest_replace,ok,0.10684690000198316,481.0,0.1755,"weights differ (max 5, 300 units)",False
+1000,causalml,nearest,ok,0.22571529999549966,576.0,0.1164,"weights differ (max 1, 68 units)",False
+1000,causalml,nearest_ratio2,ok,0.22679129999596626,864.0,0.354,"weights differ (max 1, 6 units)",False
+1000,causalml,nearest_replace,ok,0.11229839999577962,468.0,0.1437,"weights differ (max 5, 230 units)",False
+10000,pymatchit-causal,nearest,ok,1.5186745999963023,5630.0,0.1107,identical weights,True
+10000,pymatchit-causal,nearest_caliper,ok,1.2621389999985695,5190.0,0.0376,identical weights,True
+10000,pymatchit-causal,nearest_ratio2,ok,3.375991900000372,8445.0,0.3486,same weights up to a constant per group,True
+10000,pymatchit-causal,nearest_replace,ok,0.21244309999747202,4696.0,0.0318,same weights up to a constant per group,True
+10000,pymatchit-causal,nearest_exact,ok,0.8074544999981299,5630.0,0.0936,identical weights,True
+10000,pymatchit-causal,nearest_mahal,ok,2.0940162999904715,5630.0,0.2058,"weights differ (max 1, 198 units)",False
+10000,pymatchit-causal,optimal,ok,5.070204100004048,5630.0,0.111,total distance py/R = 0.999196,False
+10000,pymatchit-causal,full,ok,0.9368549000064377,10000.0,0.0335,total distance py/R = 0.709960,True
+10000,pymatchit-causal,subclass,ok,0.05335660000855569,10000.0,0.048,"weights differ (max 3.3, 7185 units)",True
+10000,pymatchit-causal,cem,ok,1.3623572000069544,7337.0,0.1426,same weights up to a constant per group,True
+10000,psmpy,nearest,ok,132.17281390000426,5630.0,0.0969,"weights differ (max 1, 1556 units)",False
+10000,psmpy,nearest_replace,ok,2.3208250000025146,4700.0,0.0392,"weights differ (max 7, 2912 units)",False
+10000,causalml,nearest,ok,1.397156899998663,5630.0,0.1101,"weights differ (max 1, 1236 units)",False
+10000,causalml,nearest_ratio2,ok,1.5913139999902342,8445.0,0.3453,"weights differ (max 1, 270 units)",False
+10000,causalml,nearest_replace,ok,0.07965390000026673,4698.0,0.1904,"weights differ (max 7, 2721 units)",False
+100000,pymatchit-causal,nearest,ok,154.83575919999566,55558.0,0.0667,identical weights,True
+100000,pymatchit-causal,nearest_caliper,ok,126.18916899999022,52314.0,0.0118,identical weights,True
+100000,pymatchit-causal,nearest_ratio2,ok,373.60804449999705,83337.0,0.2983,same weights up to a constant per group,True
+100000,pymatchit-causal,nearest_replace,ok,2.2095276000036392,46537.0,0.0105,same weights up to a constant per group,True
+100000,pymatchit-causal,nearest_exact,ok,25.138325399995665,55558.0,0.0784,identical weights,True
+100000,pymatchit-causal,nearest_mahal,out of memory numpy._core._exceptions._ArrayMemoryError: Unable to allocate 14.9,,,,,
+100000,pymatchit-causal,optimal,timeout,,,,,
+100000,pymatchit-causal,full,out of memory numpy._core._exceptions._ArrayMemoryError: Unable to allocate 14.9,,,,,
+100000,pymatchit-causal,subclass,ok,0.3068321000027936,100000.0,0.0434,"weights differ (max 2.9, 72221 units)",True
+100000,pymatchit-causal,cem,ok,4.733822100010002,94797.0,0.1656,same weights up to a constant per group,True
+100000,psmpy,nearest,timeout,,,,,
+100000,psmpy,nearest_replace,ok,696.2789980000089,46595.0,0.0207,"weights differ (max 9, 29072 units)",False
+100000,causalml,nearest,ok,63.3795703999931,55558.0,0.0674,"weights differ (max 1, 18978 units)",False
+100000,causalml,nearest_ratio2,ok,52.925784599996405,83337.0,0.2988,"weights differ (max 1, 6592 units)",False
+100000,causalml,nearest_replace,ok,0.17259780000313185,46534.0,0.1558,"weights differ (max 13, 30447 units)",False
+1000000,pymatchit-causal,nearest,out of memory numpy._core._exceptions._ArrayMemoryError: Unable to allocate 1.47,,,,,
+1000000,pymatchit-causal,nearest_caliper,out of memory numpy._core._exceptions._ArrayMemoryError: Unable to allocate 1.47,,,,,
+1000000,pymatchit-causal,nearest_ratio2,out of memory numpy._core._exceptions._ArrayMemoryError: Unable to allocate 1.47,,,,,
+1000000,pymatchit-causal,nearest_replace,ok,22.594455599988578,468235.0,0.0034,same weights up to a constant per group,True
+1000000,pymatchit-causal,nearest_exact,out of memory numpy._core._exceptions._ArrayMemoryError: Unable to allocate 265.,,,,,
+1000000,pymatchit-causal,nearest_mahal,not run (failed at smaller n),,,,,
+1000000,pymatchit-causal,optimal,not run (failed at smaller n),,,,,
+1000000,pymatchit-causal,full,not run (failed at smaller n),,,,,
+1000000,pymatchit-causal,subclass,ok,3.28475000000617,1000000.0,0.0463,"weights differ (max 2.9, 719868 units)",True
+1000000,pymatchit-causal,cem,ok,10.936136600008467,993566.0,0.1809,same weights up to a constant per group,True
+1000000,psmpy,nearest,not run (failed at smaller n),,,,,
+1000000,psmpy,nearest_replace,out of memory numpy._core._exceptions._ArrayMemoryError: Unable to allocate 1.47,,,,,
+1000000,causalml,nearest,timeout,,,,,
+1000000,causalml,nearest_ratio2,timeout,,,,,
+1000000,causalml,nearest_replace,ok,0.9530970000050729,468320.0,0.1572,"weights differ (max 23, 308641 units)",False
+1000,cohortmatch,nearest,ok,0.07367640000302345,576.0,0.1319,"weights differ (max 1, 64 units)",False
+1000,cohortmatch,nearest_caliper,ok,0.07539690000703558,516.0,0.0913,"weights differ (max 1, 102 units)",False
+1000,cohortmatch,nearest_ratio2,ok,0.0876435000100173,864.0,0.3577,"weights differ (max 1, 10 units)",False
+1000,cohortmatch,nearest_replace,ok,0.07864859999972396,478.0,0.15,"weights differ (max 1.3, 228 units)",False
+1000,cohortmatch,nearest_exact,ok,0.10100779999629594,576.0,0.1431,"weights differ (max 1, 24 units)",False
+1000,cohortmatch,nearest_mahal,ok,0.0636473000049591,576.0,0.2967,"weights differ (max 1, 18 units)",False
+1000,cohortmatch,optimal,ok,0.17620269999315497,576.0,0.1204,matched py/R = 576/576,False
+1000,cohortmatch,subclass,ok,0.11034889999427833,1000.0,0.0985,"weights differ (max 2.4, 712 units)",True
+1000,cohortmatch,cem,ok,0.11562930000945926,196.0,0.1281,identical weights,True
+10000,cohortmatch,nearest,ok,0.3301077000069199,5630.0,0.1085,"weights differ (max 1, 1228 units)",False
+10000,cohortmatch,nearest_caliper,ok,0.4579323999932967,5214.0,0.0418,"weights differ (max 1, 1646 units)",False
+10000,cohortmatch,nearest_ratio2,ok,0.42360850000113714,8445.0,0.3473,"weights differ (max 1, 234 units)",False
+10000,cohortmatch,nearest_replace,ok,0.2476883000053931,4683.0,0.0417,"weights differ (max 2.7, 2725 units)",False
+10000,cohortmatch,nearest_exact,ok,0.5836061000009067,5630.0,0.0937,"weights differ (max 1, 368 units)",False
+10000,cohortmatch,nearest_mahal,ok,1.8031864000076894,5630.0,0.2058,"weights differ (max 1, 198 units)",False
+10000,cohortmatch,optimal,ok,18.398288099997444,5630.0,0.1109,matched py/R = 5630/5630,False
+10000,cohortmatch,subclass,ok,0.10916689998703077,10000.0,0.0554,"weights differ (max 2.7, 7185 units)",True
+10000,cohortmatch,cem,ok,0.1749668999982532,7337.0,0.1426,identical weights,True
+100000,cohortmatch,nearest,"out of memory ValueError: Matching 27,779 x 72,221 units needs ~16.0 GB for the ",,,,,
+100000,cohortmatch,nearest_caliper,ok,1.2535566000005929,52748.0,0.0194,"weights differ (max 1, 19830 units)",False
+100000,cohortmatch,nearest_ratio2,"out of memory ValueError: Matching 27,779 x 72,221 units needs ~16.0 GB for the ",,,,,
+100000,cohortmatch,nearest_replace,"out of memory ValueError: Matching 27,779 x 72,221 units needs ~16.0 GB for the ",,,,,
+100000,cohortmatch,nearest_exact,"out of memory ValueError: Matching 27,779 x 72,221 units needs ~16.0 GB for the ",,,,,
+100000,cohortmatch,nearest_mahal,ok,8.794628199990257,55558.0,0.1236,"weights differ (max 1, 1392 units)",False
+100000,cohortmatch,optimal,"out of memory ValueError: Optimal matching on 27,779 x 72,221 units needs ~16.0 ",,,,,
+100000,cohortmatch,subclass,ok,0.4223952000029385,100000.0,0.0442,"weights differ (max 2.2, 72221 units)",True
+100000,cohortmatch,cem,ok,1.198932799990871,94797.0,0.1656,identical weights,True
+1000000,cohortmatch,nearest,not run (failed at smaller n),,,,,
+1000000,cohortmatch,nearest_caliper,ok,44.28816530000768,530622.0,0.017,"weights differ (max 1, 225412 units)",False
+1000000,cohortmatch,nearest_ratio2,not run (failed at smaller n),,,,,
+1000000,cohortmatch,nearest_replace,not run (failed at smaller n),,,,,
+1000000,cohortmatch,nearest_exact,not run (failed at smaller n),,,,,
+1000000,cohortmatch,nearest_mahal,ok,374.8573979000066,560264.0,0.1029,no R result,
+1000000,cohortmatch,optimal,not run (failed at smaller n),,,,,
+1000000,cohortmatch,subclass,ok,5.03056819998892,1000000.0,0.0464,"weights differ (max 2.3, 719868 units)",True
+1000000,cohortmatch,cem,ok,16.025931199998013,993566.0,0.1809,identical weights,True
+1000,pysmatch,nearest,ok,0.11858229999779724,576.0,0.13,"weights differ (max 1, 192 units)",False
+1000,pysmatch,nearest_replace,ok,0.0800537000031909,483.0,0.1665,"weights differ (max 5, 315 units)",False
+10000,pysmatch,nearest,ok,0.7497796999959974,5630.0,0.0853,"weights differ (max 1, 1874 units)",False
+10000,pysmatch,nearest_replace,ok,0.7981228999997256,4709.0,0.1833,"weights differ (max 8, 3083 units)",False
+100000,pysmatch,nearest,ok,167.50664370000595,55558.0,0.0711,"weights differ (max 1, 19602 units)",False
+100000,pysmatch,nearest_replace,ok,188.57618950000324,46472.0,0.1578,"weights differ (max 13, 30670 units)",False
+1000000,pysmatch,nearest,out of memory MemoryError,,,,,
+1000000,pysmatch,nearest_replace,out of memory MemoryError,,,,,
+1000,fastmatchit,nearest,ok,0.005060900002717972,576.0,0.1481,identical weights,True
+1000,fastmatchit,nearest_caliper,ok,0.0055296999926213175,518.0,0.1138,identical weights,True
+1000,fastmatchit,nearest_ratio2,ok,0.0052328000019770116,864.0,0.3528,identical weights,True
+1000,fastmatchit,nearest_replace,ok,0.005486600013682619,480.0,0.15,identical weights,True
+1000,fastmatchit,nearest_exact,ok,0.00610570001299493,576.0,0.1188,identical weights,True
+1000,fastmatchit,nearest_mahal,ok,0.007927700004074723,576.0,0.2787,identical weights,True
+1000,fastmatchit,optimal,ok,0.006573200022103265,576.0,0.1261,total distance py/R = 0.998662,False
+1000,fastmatchit,full,ok,0.0071032999840099365,1000.0,0.0788,total distance py/R = 0.981952,True
+1000,fastmatchit,subclass,ok,0.005162300018128008,1000.0,0.0572,identical weights,True
+1000,fastmatchit,cem,ok,0.005126800009747967,196.0,0.1281,identical weights,True
+10000,fastmatchit,nearest,ok,0.014626199990743771,5630.0,0.1107,identical weights,True
+10000,fastmatchit,nearest_caliper,ok,0.014060099987545982,5190.0,0.0376,identical weights,True
+10000,fastmatchit,nearest_ratio2,ok,0.015239000000292435,8445.0,0.3486,identical weights,True
+10000,fastmatchit,nearest_replace,ok,0.018418499996187165,4696.0,0.0318,identical weights,True
+10000,fastmatchit,nearest_exact,ok,0.015570699993986636,5630.0,0.0936,identical weights,True
+10000,fastmatchit,nearest_mahal,ok,0.2709784999897238,5630.0,0.1975,identical weights,True
+10000,fastmatchit,optimal,ok,0.02374110001255758,5630.0,0.111,total distance py/R = 0.999196,False
+10000,fastmatchit,full,ok,0.02904389999457635,10000.0,0.0338,total distance py/R = 0.709960,True
+10000,fastmatchit,subclass,ok,0.012405999994371086,10000.0,0.0473,identical weights,True
+10000,fastmatchit,cem,ok,0.008786999998847023,7337.0,0.1426,identical weights,True
+100000,fastmatchit,nearest,ok,0.13453750000917353,55558.0,0.0667,identical weights,True
+100000,fastmatchit,nearest_caliper,ok,0.1292636999860406,52314.0,0.0118,identical weights,True
+100000,fastmatchit,nearest_ratio2,ok,0.13960470000165515,83337.0,0.2983,identical weights,True
+100000,fastmatchit,nearest_replace,ok,0.1327307000174187,46537.0,0.0105,identical weights,True
+100000,fastmatchit,nearest_exact,ok,0.1397636000183411,55558.0,0.0784,identical weights,True
+100000,fastmatchit,nearest_mahal,ok,1.587535900005605,55558.0,0.1193,identical weights,True
+100000,fastmatchit,optimal,ok,0.25127619999693707,55558.0,0.0673,no R result,
+100000,fastmatchit,full,ok,0.3730568000173662,100000.0,0.0142,no R result,
+100000,fastmatchit,subclass,ok,0.10661950000212528,100000.0,0.0434,identical weights,True
+100000,fastmatchit,cem,ok,0.04580379999242723,94797.0,0.1656,identical weights,True
+1000000,fastmatchit,nearest,ok,1.8945515000086743,560264.0,0.0712,identical weights,True
+1000000,fastmatchit,nearest_caliper,ok,1.888450099999318,525854.0,0.0128,identical weights,True
+1000000,fastmatchit,nearest_ratio2,ok,2.188890799996443,840396.0,0.3074,identical weights,True
+1000000,fastmatchit,nearest_replace,ok,1.5479212999925949,468235.0,0.0034,identical weights,True
+1000000,fastmatchit,nearest_exact,ok,1.9863131000020076,560264.0,0.0777,identical weights,True
+1000000,fastmatchit,nearest_mahal,ok,54.59296589999576,560264.0,0.1007,no R result,
+1000000,fastmatchit,optimal,ok,2.6969535000098404,560264.0,0.0718,no R result,
+1000000,fastmatchit,full,ok,7.324771299987333,1000000.0,0.0039,no R result,
+1000000,fastmatchit,subclass,ok,1.4157463999872562,1000000.0,0.0463,identical weights,True
+1000000,fastmatchit,cem,ok,0.48095230001490563,993566.0,0.1809,identical weights,True

@@ -12,3 +12,8 @@ benchmark/data/
 benchmark/results_before_*/
 replication/output/
 benchmark/results/
+benchmark/results_1thread/
+benchmark/results_mt/
+benchmark/results_cold/
+benchmark/big/results_big*/
+benchmark/pylibs/results_pylibs/

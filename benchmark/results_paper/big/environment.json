@@ -1,0 +1,19 @@
+{
+ "python": "3.12.9",
+ "platform": "Windows-11-10.0.26300-SP0",
+ "machine": "AMD64",
+ "command": "benchmark\\big\\run_big.py",
+ "n_treated": 2000000,
+ "n_control": 20000000,
+ "timeout_seconds": 3600,
+ "logical_cpus": 12,
+ "physical_cpus": 6,
+ "ram_gb": 15.8,
+ "cpu": "AMD Ryzen 5 5600G with Radeon Graphics",
+ "fastmatchit": "0.1.5",
+ "numpy": "2.5.3",
+ "scipy": "1.18.1",
+ "pandas": "3.1.2",
+ "numba": "0.68.1",
+ "sklearn": "1.10.0"
+}
