@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fastmatchit"
-version = "0.1.3"
+version = "0.1.4"
 description = "Fast, scalable matching for causal inference: a Python port of R's MatchIt (nearest, optimal, full, quick, genetic, CEM, exact, cardinality, subclass)."
 readme = "README.md"
 requires-python = ">=3.10"

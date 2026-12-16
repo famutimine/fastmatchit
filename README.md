@@ -22,6 +22,26 @@ gm = m.get_matches()                  # get_matches()
 m.estimate_effect("re78")             # lm() + sandwich + avg_comparisons(), built in
 ```
 
+## Motivation
+
+Matching is a standard way to build comparable treated and control groups in observational
+studies, and R's MatchIt (Ho, Imai, King and Stuart 2011) is the implementation most applied work
+relies on. Much of that work now happens in Python, on electronic health records, insurance claims
+and registries with millions of patients. Three gaps motivated fastmatchit:
+
+1. **Results that agree with R.** A matched sample should not depend on the language used to
+   build it. Existing Python libraries cover parts of MatchIt, but on the benchmark data four of
+   the five tested (cohortmatch, psmpy, pysmatch and causalml) returned different matched samples
+   than R for basic nearest neighbor matching with the same settings. fastmatchit follows
+   MatchIt's algorithms, defaults and tie rules, so the same call gives the same weights.
+2. **Scale.** At 1,000,000 units, none of those five libraries (including pymatchit-causal)
+   finished 1:1 nearest neighbor matching without replacement: each ran out of memory or hit the
+   time limit. fastmatchit took 1.7 seconds and returned R's weights. R MatchIt itself needs
+   minutes to hours for several methods at that size, and its optimal and full matching ran out
+   of memory at 100,000 units.
+3. **One workflow.** Moving data to R and back adds steps, copies of sensitive data and room for
+   error. fastmatchit keeps matching, balance checks, plots and effect estimation in Python.
+
 ## Install
 
 ```bash

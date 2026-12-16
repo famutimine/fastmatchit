@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4 (2026-12-15)
+
+* Documentation only: the README gains a Motivation section, a DOI badge (Zenodo) and a PyPI
+  badge. The code is the same as 0.1.2.
+
 ## 0.1.3 (2026-12-15)
 
 * Documentation only: the install instructions now use `pip install fastmatchit` and
