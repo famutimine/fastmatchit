@@ -83,7 +83,8 @@ def part1():
         print(s2.sum_matched[cols].round(3))
         print(s2.nn)
         s2.plot().savefig(OUT / "figure1_love_plot.pdf", bbox_inches="tight")
-        m2.plot(type="density", which_xs=["age", "married", "re75"]).savefig(
+        m2.plot(type="density", which_xs=["age", "married", "re75"],
+                figsize=(6, 6)).savefig(
             OUT / "figure2_density.pdf", bbox_inches="tight")
         print(m2.estimate_effect("re78"))
         md = m2.match_data()

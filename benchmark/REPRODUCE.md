@@ -14,7 +14,12 @@ Everything needed to repeat the comparison is in the `benchmark` folder of the
    time limit (default 900 seconds).
 3. Timing covers one `matchit()` call including propensity score estimation (the `summary` row times
    `summary()` alone). Data loading is excluded. fastmatchit times are the median of 3 runs after a
-   warm-up that compiles the Numba kernels; R times are a single run.
+   warm-up that compiles the Numba kernels; R times are the median of 3 runs up to 100,000 units
+   (`--r-repeats 3`) and a single run above. `--threads 1` limits BLAS, OpenMP and Numba to one
+   thread in every run, as R's reference BLAS uses one thread; without it, fastmatchit uses all
+   cores for its linear algebra and for matching with replacement.
+   `cold_start.py` measures the start-up cost that the warm-up leaves out: `import fastmatchit`
+   and the first `matchit()` call, with and without the Numba cache on disk.
 4. Agreement between the two libraries is checked on every run:
    * methods that should match exactly (nearest neighbor variants, quick, subclass, cem, summary):
      the matching weights are compared unit by unit;
@@ -50,7 +55,17 @@ macOS or Linux:
     Rscript benchmark/install_r_packages.R
     .venv/bin/python benchmark/run_benchmark.py
 
-Options: `--sizes 1000 10000`, `--methods nearest optimal`, `--timeout 600`, `--repeats 5`, `--skip-r`.
+Options: `--sizes 1000 10000`, `--methods nearest optimal`, `--timeout 600`, `--repeats 5`, `--skip-r`,
+`--threads 1`, `--results <folder>`, `--r-repeats 3`, `--reuse-r-from <folder>` with `--reuse-r-above <n>`.
+
+The paper reports three runs of this step. For the first, the R runs above 100,000 units (one
+run each) were taken from an earlier run of the same step with
+`--reuse-r-from results --reuse-r-above 100000`; from scratch, the first command below runs them
+too:
+
+    .venv/bin/python benchmark/run_benchmark.py --threads 1 --results results_1thread --r-repeats 3
+    .venv/bin/python benchmark/run_benchmark.py --results results_mt --reuse-r-from results_1thread --reuse-r-above 0 --skip-r
+    .venv/bin/python benchmark/cold_start.py
 
 ## Step 2: large-scale test and R cells without the time limit
 

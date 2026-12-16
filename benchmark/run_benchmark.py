@@ -4,6 +4,7 @@ Usage:
     python run_benchmark.py                       # default sizes and methods
     python run_benchmark.py --sizes 1000 10000 --methods nearest optimal
     python run_benchmark.py --rscript "C:/Program Files/R/R-4.4.2/bin/Rscript.exe"
+    python run_benchmark.py --threads 1 --results results_1thread --r-repeats 3
 
 Every run happens in its own process with a time limit, so an R run that runs out of
 memory or takes too long is recorded as such and does not stop the benchmark. Once a
@@ -56,9 +57,32 @@ def _kill_tree(p):
             p.kill()
 
 
+THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+               "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS", "NUMBA_NUM_THREADS")
+CHILD_ENV = None  # environment for child processes; set by --threads
+
+
+def set_results_dir(name):
+    """Write results to benchmark/<name> instead of benchmark/results."""
+    global RES, RAW
+    RES = HERE / name
+    RAW = RES / "raw"
+
+
+def thread_env(n):
+    """Environment that limits numeric libraries (BLAS, OpenMP, Numba) to n threads; n=0: default."""
+    e = dict(os.environ)
+    if n and n > 0:
+        for v in THREAD_VARS:
+            e[v] = str(n)
+    return e
+
+
 def run(cmd, timeout):
     t0 = time.time()
     kw = {} if os.name == "nt" else {"start_new_session": True}
+    if CHILD_ENV is not None:
+        kw["env"] = CHILD_ENV
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
     try:
         out, err = p.communicate(timeout=timeout)
@@ -123,8 +147,26 @@ def main():
     ap.add_argument("--reuse-r", action="store_true",
                     help="keep the R MatchIt results of the previous run (results.csv and raw/r_*.json) "
                          "and rerun fastmatchit only")
+    ap.add_argument("--threads", type=int, default=0,
+                    help="limit BLAS, OpenMP and Numba to this many threads in every run (0: default)")
+    ap.add_argument("--results", default="results", help="output folder inside benchmark/")
+    ap.add_argument("--r-repeats", type=int, default=1,
+                    help="R runs per cell up to --r-repeat-max-n (median reported); 1 above it")
+    ap.add_argument("--r-repeat-max-n", type=int, default=100000)
+    ap.add_argument("--reuse-r-from", default=None,
+                    help="folder inside benchmark/ whose R results are reused for n > --reuse-r-above")
+    ap.add_argument("--reuse-r-above", type=int, default=0)
     a = ap.parse_args()
+    global CHILD_ENV
+    set_results_dir(a.results)
+    CHILD_ENV = thread_env(a.threads)
+    reuse_dir = HERE / a.reuse_r_from if a.reuse_r_from else None
     prev_rows, prev_env = {}, {}
+    if reuse_dir is not None:
+        for r in pd.read_csv(reuse_dir / "results.csv").to_dict("records"):
+            prev_rows[(int(r["n"]), r["method"])] = r
+        if (reuse_dir / "environment.json").exists():
+            prev_env = json.loads((reuse_dir / "environment.json").read_text())
     if a.reuse_r:
         if not (RES / "results.csv").exists():
             print("--reuse-r needs results/results.csv from a previous run")
@@ -144,7 +186,9 @@ def main():
         print("Rscript not found: pass --rscript or use --skip-r")
         sys.exit(1)
     env = dict(platform=platform.platform(), processor=platform.processor(), cpu_count=os.cpu_count(),
-               python=sys.version.split()[0], date=time.strftime("%Y-%m-%d %H:%M"))
+               python=sys.version.split()[0], date=time.strftime("%Y-%m-%d %H:%M"),
+               threads=a.threads or "default (all)", python_repeats=a.repeats,
+               r_repeats=f"{a.r_repeats} up to n = {a.r_repeat_max_n:,}, 1 above")
     if platform.system() == "Windows":
         try:
             cpu = subprocess.run(["powershell", "-NoProfile", "-Command",
@@ -165,16 +209,18 @@ def main():
     try:
         import psutil
         env["ram_gb"] = round(psutil.virtual_memory().total / 1e9, 1)
+        env["physical_cores"] = psutil.cpu_count(logical=False)
     except ImportError:
         pass
     import fastmatchit, numba, numpy, scipy
     env.update(fastmatchit=fastmatchit.__version__, numba=numba.__version__, numpy=numpy.__version__,
                scipy=scipy.__version__)
-    if a.reuse_r:
+    if a.reuse_r or reuse_dir is not None:
         for k in ("R", "MatchIt", "optmatch"):
             if k in prev_env:
                 env[k] = prev_env[k]
-        env["r_results_from"] = f"run of {prev_env.get('date', 'unknown date')}"
+        above = f" for n > {a.reuse_r_above:,}" if reuse_dir is not None else ""
+        env["r_results_from"] = f"run of {prev_env.get('date', 'unknown date')}{above}"
     if rscript:
         v = subprocess.run([rscript, "-e", "cat(R.version.string, as.character(packageVersion('MatchIt')), "
                             "as.character(packageVersion('optmatch')), sep='|')"], capture_output=True, text=True)
@@ -193,13 +239,14 @@ def main():
             rec = dict(n=n, method=key)
             results = {}
             for lib in ("py", "r"):
-                if lib == "r" and a.reuse_r:
+                reuse_here = a.reuse_r or (reuse_dir is not None and n > a.reuse_r_above)
+                if lib == "r" and reuse_here:
                     pr = prev_rows.get((n, key), {})
                     rec["r_status"] = pr.get("r_status", "skipped")
                     if rec["r_status"] == "ok":
                         rec["r_seconds"] = pr["r_seconds"]
                         rec["r_matched"] = pr.get("r_matched")
-                        rf = RAW / f"r_{key}_{n}.json"
+                        rf = (reuse_dir / "raw" if reuse_dir is not None else RAW) / f"r_{key}_{n}.json"
                         if rf.exists():
                             results["r"] = json.loads(rf.read_text())
                     continue
@@ -212,13 +259,26 @@ def main():
                 out = RAW / f"{lib}_{key}_{n}.json"
                 if lib == "py":
                     cmd = [sys.executable, str(HERE / "bench_py.py"), str(csv), key, str(out), str(a.repeats)]
+                    reps = 1
                 else:
                     cmd = [rscript, str(HERE / "bench_r.R"), str(csv), key, str(out)]
-                status, wall, msg = run(cmd, a.timeout)
+                    reps = a.r_repeats if n <= a.r_repeat_max_n else 1
+                secs = []
+                for _ in range(reps):
+                    status, wall, msg = run(cmd, a.timeout)
+                    if status != "ok":
+                        break
+                    res = json.loads(out.read_text())
+                    secs.append(res["seconds"])
                 rec[f"{lib}_status"] = status if status == "ok" else f"{status} {msg}".strip()
                 if status == "ok":
-                    res = json.loads(out.read_text())
+                    if lib == "r":
+                        res["all_seconds"] = secs
+                        res["seconds"] = float(np.median(secs))
                     rec[f"{lib}_seconds"] = res["seconds"]
+                    rec[f"{lib}_all_seconds"] = " ".join(f"{v:.4f}" for v in res.get("all_seconds", secs))
+                    if lib == "py" and "first_call_seconds" in res:
+                        rec["py_first_call_seconds"] = res["first_call_seconds"]
                     rec[f"{lib}_matched"] = res["n_matched"]
                     results[lib] = res
                 else:
@@ -250,6 +310,8 @@ def write_report(df, env):
              f"Date: {env.get('date')}"
              + (f"; R MatchIt results reused from the {env['r_results_from']}" if env.get("r_results_from") else ""),
              "",
+             f"Threads: {env.get('threads')}. Python runs per cell: {env.get('python_repeats')} (median); "
+             f"R runs per cell: {env.get('r_repeats')} (median).", "",
              "Times are seconds for one `matchit()` call, including propensity score estimation "
              "(the `summary` row times `summary()` alone). Python times are the median of repeated runs "
              "after a warm-up that compiles the Numba kernels. Data loading is excluded.", "",
@@ -263,7 +325,10 @@ def write_report(df, env):
     try:
         from plot_speed import plot_speed
         rr = RES / "r_rerun.csv"
-        plot_speed(df, pd.read_csv(rr) if rr.exists() else None)
+        if not rr.exists() and (HERE / "results" / "r_rerun.csv").exists():
+            rr = HERE / "results" / "r_rerun.csv"
+        plot_speed(df, pd.read_csv(rr) if rr.exists() else None,
+                   path_png=RES / "speed.png", path_pdf=RES / "speed.pdf")
     except Exception as e:  # plotting is optional
         print("plot skipped:", e)
     print("\nWrote", RES / "results.md")

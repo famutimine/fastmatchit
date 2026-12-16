@@ -25,7 +25,10 @@ def _short(n):
     return f"{n / 1e6:g}M" if n >= 1e6 else f"{n / 1e3:g}k"
 
 
-def plot_speed(df, rerun=None, path_png=RES / "speed.png", path_pdf=RES / "speed.pdf"):
+def plot_speed(df, rerun=None, path_png=RES / "speed.png", path_pdf=RES / "speed.pdf",
+               ncol=4, width=10.0, row_height=2.25, extra=None, labels=("fastmatchit", None)):
+    """extra: optional second fastmatchit result (same columns), drawn dotted, for example
+    the run with all threads when df holds the one-thread run; labels names the two."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -37,18 +40,20 @@ def plot_speed(df, rerun=None, path_png=RES / "speed.png", path_pdf=RES / "speed
             df[col] = np.nan
     df["r_status"] = df["r_status"].fillna("skipped")
     meths = list(dict.fromkeys(df["method"]))
-    ncol = 4
     nrow = int(np.ceil(len(meths) / ncol))
     rc = {"font.size": 8, "axes.titlesize": 9, "axes.spines.top": False,
           "axes.spines.right": False, "axes.grid": True, "grid.alpha": 0.25,
           "grid.linewidth": 0.5}
     with plt.rc_context(rc):
-        fig, axes = plt.subplots(nrow, ncol, figsize=(10, 2.25 * nrow + 0.6), sharex=True,
+        fig, axes = plt.subplots(nrow, ncol, figsize=(width, row_height * nrow + 0.6), sharex=True,
                                  sharey=True, squeeze=False)
         for ax, k in zip(axes.flat, meths):
             s = df[df.method == k].sort_values("n")
             py = s[s.py_status == "ok"]
             ax.plot(py.n, py.py_seconds, color=C_PY, marker="o", ms=3.5, lw=1.4)
+            if extra is not None:
+                e = extra[(extra.method == k) & (extra.py_status == "ok")].sort_values("n")
+                ax.plot(e.n, e.py_seconds, color=C_PY, marker="o", ms=3, mfc="white", lw=1.1, ls=":")
             r = s[s.r_status == "ok"]
             ax.plot(r.n, r.r_seconds, color=C_R, marker="s", ms=3.5, lw=1.4)
             notes = []
@@ -83,15 +88,20 @@ def plot_speed(df, rerun=None, path_png=RES / "speed.png", path_pdf=RES / "speed
             ax.set_xlabel("Number of units")
         for ax in axes[:, 0]:
             ax.set_ylabel("Seconds")
-        handles = [Line2D([], [], color=C_PY, marker="o", ms=4, lw=1.4, label="fastmatchit"),
+        handles = [Line2D([], [], color=C_PY, marker="o", ms=4, lw=1.4, label=labels[0])]
+        if extra is not None:
+            handles.append(Line2D([], [], color=C_PY, marker="o", ms=4, mfc="white", ls=":", lw=1.1,
+                                  label=labels[1]))
+        handles += [
                    Line2D([], [], color=C_R, marker="s", ms=4, lw=1.4, label="R MatchIt")]
         if rerun is not None and (rerun.r_status == "ok").any():
             handles.append(Line2D([], [], color=C_R, marker="s", ms=4, mfc="white", ls="--",
                                   lw=1.2, label="R MatchIt, rerun with a 3-hour limit"))
         height = fig.get_size_inches()[1]
-        fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 1.0), ncol=3,
-                   frameon=False, fontsize=8.5)
-        fig.tight_layout(rect=(0, 0, 1, 1 - 0.35 / height))
+        lrows = int(np.ceil(len(handles) / (2 if width < 8 else 4)))
+        fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 1.0),
+                   ncol=2 if width < 8 else 4, frameon=False, fontsize=8.5)
+        fig.tight_layout(rect=(0, 0, 1, 1 - (0.2 + 0.18 * lrows) / height))
         fig.savefig(path_png, dpi=200)
         fig.savefig(path_pdf)
         plt.close(fig)
