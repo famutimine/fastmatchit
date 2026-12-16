@@ -1,5 +1,7 @@
 # fastmatchit
 
+[![PyPI](https://img.shields.io/pypi/v/fastmatchit)](https://pypi.org/project/fastmatchit/) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25266452.svg)](https://doi.org/10.5281/zenodo.25266452)
+
 A Python port of R's **MatchIt**, built to scale. It covers every matching method,
 every distance option, and all balance summaries, plots and matched-data helpers. It
 gives the same results as R MatchIt (checked against versions 4.7.2 and 4.8.2) and runs on
