@@ -25,6 +25,16 @@ DATASETS = {
 }
 for _d in DATASETS.values():
     _d["r_formula"] = _d["formula"]
+    # unit.id: consecutive rows form one unit (for nearest_unit_id)
+    _d["r_pre"] = _d.get("r_pre", "") + "\nd$uid <- (seq_len(nrow(d)) - 1) %/% 2"
+
+
+def add_derived(d):
+    """Columns the configurations use that are not in the stored datasets."""
+    import numpy as np
+    d = d.copy()
+    d["uid"] = np.arange(len(d)) // 2
+    return d
 
 
 def configs(name):
@@ -65,6 +75,11 @@ def configs(name):
     add("nearest_varratio", "nearest", dict(ratio=2, min_controls=1, max_controls=3),
         "ratio = 2, min.controls = 1, max.controls = 3")
     add("nearest_reuse2", "nearest", dict(replace=True, reuse_max=2), "replace = TRUE, reuse.max = 2")
+    add("nearest_caliper_neg", "nearest", dict(caliper={num: -numcal}, std_caliper=False),
+        f"caliper = c({num} = -{numcal}), std.caliper = FALSE")
+    add("nearest_unit_id", "nearest", dict(unit_id=["uid"]), "unit.id = ~uid")
+    add("nearest_log", "nearest", dict(link="log"), "link = 'log'")
+    add("nearest_cauchit", "nearest", dict(link="cauchit"), "link = 'cauchit'")
     # optimal and full (optmatch rounds distances, so the total distance is compared)
     add("optimal", "optimal", {}, "", "cost")
     add("optimal_ratio2", "optimal", dict(ratio=2), "ratio = 2", "cost")

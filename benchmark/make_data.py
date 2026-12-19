@@ -17,6 +17,9 @@ def simulate(n, seed=2026, p=6):
     df["cat"] = cat
     df["treat"] = t
     df["y"] = 1 + X[:, 0] + 2 * t + rng.normal(size=n)
+    # 200 blocks (not in the formula): exact matching on blk gives R's optmatch feasible
+    # subproblems of about n/200 units, for the restricted-design comparison
+    df["blk"] = rng.integers(1, 201, n)
     return df
 
 
@@ -25,6 +28,6 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     for n in [int(v) for v in sys.argv[2:]]:
         f = out / f"sim_{n}.csv"
-        if not f.exists():
+        if not f.exists() or "blk" not in pd.read_csv(f, nrows=1).columns:
             simulate(n).to_csv(f, index=False, lineterminator="\n")
             print("wrote", f)

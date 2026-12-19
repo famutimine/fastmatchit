@@ -21,7 +21,8 @@ import time
 
 HERE = pathlib.Path(__file__).parent
 ALL = ["nearest", "nearest_caliper", "nearest_ratio2", "nearest_replace", "nearest_exact",
-       "optimal", "full", "quick", "subclass", "exact", "cem", "summary", "estimate_effect"]
+       "nearest_mahvars3", "optimal", "full", "quick", "subclass", "exact", "cem",
+       "summary", "estimate_effect"]
 # Mahalanobis nearest neighbor matching on 20 covariates is not in the default list: KD-trees
 # lose their advantage in 20 dimensions, so 2M x 20M takes hours; add it with --methods.
 
@@ -98,6 +99,11 @@ def main():
                    peak_memory_gb=None if r.get("peak_memory_mb") is None
                    else round(r["peak_memory_mb"] / 1024, 2),
                    process_wall_seconds=round(wall, 1), data_sha256=r.get("data_sha256"),
+                   match_incremental_gb=None if r.get("match_incremental_mb") is None
+                   else round(r["match_incremental_mb"] / 1024, 2),
+                   extra_incremental_gb=None if r.get("extra_incremental_mb") is None
+                   else round(r["extra_incremental_mb"] / 1024, 2),
+                   solver_status=r.get("solver_status"),
                    effect=r.get("effect"), effect_se=r.get("effect_se"))
         rows.append(row)
         ms = "" if row["match_seconds"] is None else f"{row['match_seconds']:.1f}s"

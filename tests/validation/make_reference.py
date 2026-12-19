@@ -68,11 +68,18 @@ for (k in names(calls)) {
     o <- list(weights = unname(m$weights))
     if (!is.null(m$distance)) o$distance <- unname(m$distance)
     if (!is.null(m$subclass)) o$subclass <- as.integer(m$subclass)
+    if (!is.null(m$match.matrix)) {
+      mm <- m$match.matrix
+      o$mm_rows <- match(rownames(mm), rownames(d)) - 1L          # zero-based row numbers
+      o$mm <- unname(apply(mm, 2, function(z) match(z, rownames(d)) - 1L))
+      if (is.null(dim(o$mm))) o$mm <- matrix(o$mm, ncol = 1)
+    }
     s <- suppressWarnings(summary(m))
     sm <- if (!is.null(s$sum.matched)) s$sum.matched else s$sum.across
     o$sum_matched <- unname(sm)
     o$sum_rows <- rownames(sm)
     o$sum_cols <- colnames(sm)
+    if (!is.null(s$nn)) o$nn <- unname(s$nn)
     o
   }, error = function(e) list(error = conditionMessage(e)))
   res[[k]] <- out
@@ -118,14 +125,10 @@ def main():
         ref[name] = run_dataset(ds, cfgs)
         bad = [k for k, v in ref[name].items() if "error" in v]
         print(f"{name}: {len(cfgs)} configurations, R errors: {bad}")
-    # distances are needed only for the optimal/full checks; drop them elsewhere to save space
-    for name in DATASETS:
-        if name not in ref:
-            continue
-        chk = {c["name"]: c["check"] for c in configs(name)}
-        for k, r in ref[name].items():
-            if chk.get(k) == "exact":
-                r.pop("distance", None)
+    ref["_versions"]["packages"] = subprocess.run(
+        [RSCRIPT, "-e", "for (p in c('MatchIt','optmatch','quickmatch','scclust','Matching',"
+         "'jsonlite')) cat(p, as.character(packageVersion(p)), '\\n')"],
+        capture_output=True, text=True).stdout.strip()
     out.write_bytes(gzip.compress(json.dumps(ref).encode(), 9))
     print("wrote", out)
 

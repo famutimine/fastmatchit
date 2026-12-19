@@ -30,6 +30,6 @@ def record(**kw):
     if _RECORDS is not None:
         _RECORDS.append(kw)
     st = kw.get("status")
-    if st not in ("optimal", "optimal (exact algorithm)", "optimal (dense)"):
+    if st not in ("optimal", "optimal (exact algorithm)", "optimal (dense)", "infeasible"):
         warnings.warn(f"{kw.get('problem', 'subproblem')}: status '{st}' "
                       f"({kw.get('message', '')})", CertificationWarning, stacklevel=3)

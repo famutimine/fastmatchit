@@ -82,6 +82,41 @@
       },
       "r": "method = 'nearest'",
       "r_summary": true
+    },
+    "optimal_exact_blk": {
+      "py": {
+        "method": "optimal",
+        "exact": [
+          "blk"
+        ]
+      },
+      "r": "method = 'optimal', exact = ~blk"
+    },
+    "full_exact_blk": {
+      "py": {
+        "method": "full",
+        "exact": [
+          "blk"
+        ]
+      },
+      "r": "method = 'full', exact = ~blk"
+    },
+    "full_caliper": {
+      "py": {
+        "method": "full",
+        "caliper": 0.05
+      },
+      "r": "method = 'full', caliper = 0.05"
+    },
+    "nearest_mahal_exact_blk": {
+      "py": {
+        "method": "nearest",
+        "distance": "mahalanobis",
+        "exact": [
+          "blk"
+        ]
+      },
+      "r": "method = 'nearest', distance = 'mahalanobis', exact = ~blk"
     }
   }
 }

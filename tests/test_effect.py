@@ -1,14 +1,24 @@
 """estimate_effect() against R: lm() + sandwich + g-computation (avg_comparisons).
 
-Reference values from R 4.x with MatchIt 4.7.2 and sandwich, computed by
-tests/effect_reference.R on the lalonde data.
+tests/fixtures/effect_reference.json holds R results on fastmatchit's own matched sets
+(written by tests/effect_export.py, computed by tests/effect_reference.R with R 4.6.1,
+sandwich and marginaleffects; versions are stored in the file). The constants in R below are
+the earlier references for the nearest-neighbor cases (R 4.6.1, MatchIt 4.8.2, sandwich 3.1.3,
+contrast computed by hand on R's own matches, which equal fastmatchit's here).
 """
+import json
+import pathlib
+import sys
 import numpy as np
 import pandas as pd
 import pytest
 
 import fastmatchit as fm
 
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from effect_cases import CASES, matched  # noqa: E402
+
+REF_FILE = pathlib.Path(__file__).parent / "fixtures" / "effect_reference.json"
 F = "treat ~ age + educ + race + married + nodegree + re74 + re75"
 R = {  # (estimate, std_error)
     "nearest_cluster": (1121.17723044, 752.4192805),
@@ -47,6 +57,19 @@ def test_replacement(d):
     r2 = mr.estimate_effect("re78", data=mr.get_matches())
     assert r2.cluster == ["subclass", "id"]
     close(r2, "replace_matches_2way")
+
+
+@pytest.mark.skipif(not REF_FILE.exists(), reason="R effect reference not generated")
+@pytest.mark.parametrize("name", list(CASES))
+def test_against_r_on_identical_matched_sets(name, d):
+    ref = json.loads(REF_FILE.read_text())[name]
+    m, md, ek = matched(name, d)
+    r = m.estimate_effect("re78", data=md if CASES[name][1] else None, **ek)
+    assert r.estimate == pytest.approx(ref["manual_estimate"], rel=1e-8)
+    assert r.std_error == pytest.approx(ref["manual_se"], rel=1e-7)
+    if "me_estimate" in ref:
+        assert r.estimate == pytest.approx(ref["me_estimate"], rel=1e-7)
+        assert r.std_error == pytest.approx(ref["me_se"], rel=1e-6)
 
 
 def test_result_object(d):

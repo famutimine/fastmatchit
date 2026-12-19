@@ -22,9 +22,18 @@ def _solve(c, A, lo, hi, integrality, lb, ub, time_limit, verbose):
             raise ValueError("the optimization problem is infeasible; try increasing `tols` or "
                              "using profile matching (ratio = NaN)")
         raise ValueError(f"the optimizer failed: {msg}")
+    gap = getattr(res, "mip_gap", np.nan)
+    from ._solverinfo import record
     if res.status == 1:
-        warnings.warn("the optimizer hit the time limit; the solution may not be optimal. "
-                      "Increase `time` to allow more time.", UserWarning)
+        record(problem="cardinality matching (MILP)", status="time limit",
+               algorithm="HiGHS branch and bound", objective=float(-res.fun),
+               mip_gap=gap, dual_bound=float(-getattr(res, "mip_dual_bound", np.nan)),
+               time_limit=float(time_limit),
+               message="incumbent returned; increase `time` for a proven optimum")
+    else:
+        record(problem="cardinality matching (MILP)", status="optimal",
+               algorithm="HiGHS branch and bound", objective=float(-res.fun), mip_gap=gap,
+               time_limit=float(time_limit), message="")
     return res
 
 
