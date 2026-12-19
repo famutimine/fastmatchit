@@ -135,10 +135,11 @@ def compare(key, py, r, treat):
     if py is None or r is None:
         return ""
     wp, wr = np.asarray(py["weights"], float), np.asarray(r["weights"], float)
-    if key in ("optimal", "full"):
+    if key.startswith(("optimal", "full")):
         x = np.asarray(py["distance"], float)
         cp, cr = cost(py.get("subclass", []), x, treat), cost(r.get("subclass", []), x, treat)
-        if np.isfinite(cp) and np.isfinite(cr):
+        same_n = py["n_matched"] == r["n_matched"]
+        if np.isfinite(cp) and np.isfinite(cr) and same_n:
             return f"total distance py/R = {cp / cr:.6f}"
         return "matched py/R = %d/%d" % (py["n_matched"], r["n_matched"])
     d = np.abs(wp - wr).max()
@@ -147,7 +148,26 @@ def compare(key, py, r, treat):
     return f"weights differ (max {d:.2g}, {int((np.abs(wp - wr) > 1e-8).sum())} units)"
 
 
+def recompute(results_dir):
+    """Recompute the agreement column of an existing results folder from its raw files."""
+    res = HERE / results_dir
+    df = pd.read_csv(res / "results.csv")
+    for i, row in df.iterrows():
+        n, key = int(row["n"]), row["method"]
+        py = res / "raw" / f"py_{key}_{n}.json"
+        r = res / "raw" / f"r_{key}_{n}.json"
+        if not py.exists() or not r.exists():
+            continue
+        treat = pd.read_csv(DATA / f"sim_{n}.csv", usecols=["treat"])["treat"].values
+        df.loc[i, "agreement"] = compare(key, json.loads(py.read_text()), json.loads(r.read_text()), treat)
+    df.to_csv(res / "results.csv", index=False)
+    return df
+
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "--recompute":
+        recompute(sys.argv[2])
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument("--sizes", type=int, nargs="+", default=[1000, 10000, 100000, 500000, 1000000])
     ap.add_argument("--methods", nargs="+", default=list(SPEC["methods"]))

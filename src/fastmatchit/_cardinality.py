@@ -246,6 +246,9 @@ def matchit2cardinality(ctx):
                     pair[rows[i_loc]] = nxt
                     pair[cols[js]] = nxt
                     nxt += 1
+    if not (np.asarray(weights) > 0).any():
+        raise ValueError("no units were matched; the balance constraints cannot be met by any "
+                         "nonempty sample. Try increasing `tols`")
     out = dict(weights=weights, obj=objs[0] if len(objs) == 1 else objs)
     if pair is not None:
         out["subclass"] = pair

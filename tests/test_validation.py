@@ -26,7 +26,7 @@ from ledger import FAILURES, classify, load_reference  # noqa: E402
 
 REF = load_reference()
 CASES = [(ds, c) for ds in DATASETS for c in configs(ds) if c["name"] in REF[ds]]
-NEAREST_OK = {"identical", "equal weights, other pairs", "tie at first divergence"}
+NEAREST_OK = {"identical", "equal weights, other pairs", "tie at first divergence", "error, same reason"}
 # documented exceptions (see the paper, Section 5): scclust's kd-tree order (quick), the
 # k:k pairing inside CEM strata and optmatch's max.controls recovery step on GGI
 ALLOWED_UNRESOLVED = {"quick", "quick_ate", "cem_k2k"}

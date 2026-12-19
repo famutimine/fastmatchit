@@ -220,6 +220,11 @@ def classify(ds, cfg, ref):
     k = min(s.shape[1], r.shape[1])
     same_bal = s.shape[0] == r.shape[0] and np.allclose(s[:, :k], r[:, :k], atol=1e-6, rtol=1e-6,
                                                          equal_nan=True)
+    # the same, without the pair distance column (which depends on the pairing, not the weights)
+    kk = min(k, 6)
+    same_bal_weights = s.shape[0] == r.shape[0] and np.allclose(
+        s[:, :kk], r[:, :kk], atol=1e-6, rtol=1e-6, equal_nan=True)
+    row["balance_identical"] = bool(same_bal)
     if s.shape[0] == r.shape[0]:
         row["max_abs_smd_diff"] = float(np.nanmax(np.abs(s[1:, 2] - r[1:, 2]))) if s.shape[0] > 1 else 0.0
     row["max_abs_smd_py"] = float(np.nanmax(np.abs(s[1:, 2]))) if s.shape[0] > 1 else np.nan
@@ -263,7 +268,7 @@ def classify(ds, cfg, ref):
         return row
     if not differ.any() and same_bal and same_struct:
         row["category"] = "identical"
-    elif not differ.any() and same_bal:
+    elif not differ.any() and same_bal_weights:
         row["category"] = "equal weights, other pairs"
     elif cfg["method"] == "nearest" and py_pairs is not None and r_pairs is not None:
         tr = _first_divergence(ds, cfg, d, m, ref, py_pairs, r_pairs)

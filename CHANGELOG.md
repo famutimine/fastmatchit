@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.1.6 (2026-12-19)
+
+Changes made in response to a review of the JSS manuscript.
+
+* **Fixed: full matching could miss an available optimum.** A fixed per-edge tie-breaking
+  penalty of 1e-12 made the result depend on the scale of the distances (with distances
+  around 1e-13, a cover of cost 1e-13 was returned instead of a zero-cost cover). Optimal and
+  full matching now optimize the original distances and break ties lexicographically
+  (fewest edges or arcs among the optimal solutions, found on the zero-reduced-cost edges).
+  Results are invariant to rescaling the distances. On data with tied scores a different, equally
+  optimal, full match can be returned than in 0.1.5 (for example on the LaLonde data: same
+  total distance, ATT 1891 instead of 1907).
+* **Optimality certificates are explicit.** Every optimal, full and cardinality subproblem
+  records its status, objective, smallest reduced cost, duality gap, tolerance and rounds in
+  `MatchIt.solver_info`. Tolerances are relative to the largest candidate distance. A
+  subproblem that cannot be certified (numerical failure or the round limit) raises
+  `fastmatchit.CertificationWarning` instead of being returned silently. The constrained
+  flow solver now scales costs before calling HiGHS and checks complementary slackness
+  correctly. Cardinality matching that reaches its time limit is reported with its MIP gap.
+* **Fixed: the one-thread setting was ignored by KD-tree queries** (`workers=-1`) in
+  Mahalanobis nearest neighbor, optimal, full and quick matching. All parallel code now uses
+  `fastmatchit.set_num_threads()` / `FASTMATCHIT_NUM_THREADS` (also `NUMBA_NUM_THREADS`,
+  `OMP_NUM_THREADS`), including random forests.
+* **Fixed: the KD-tree path of multivariate nearest neighbor matching broke exact ties
+  differently from the scan path.** Both now use the same total order (distance, then scan
+  rank gap, then side), and the tree path re-queries when ties may extend beyond its candidate
+  list.
+* **Options are validated.** Unknown keyword arguments raise an error with a suggestion
+  (`max_contorls` -> `max_controls`); options that do not apply to the method, unsupported
+  solver choices and invalid values (for example `tol=-1`) are rejected. The options used are
+  in `MatchIt.options`.
+* **Inference guards in `estimate_effect()`.** Cluster-robust standard errors with fewer than
+  two clusters are refused; fewer than 20 clusters or leverage-one observations give a warning;
+  a negative or zero contrast variance gives no standard error, test or interval (with a
+  warning) instead of being truncated to zero; no residual degrees of freedom is an error. The
+  result now holds the contrast vector, the cluster counts, the residual degrees of freedom and
+  any notes.
+* **GLM accuracy.** Ill-conditioned or rank-deficient propensity score designs are solved by an
+  orthogonal method (SVD, or blockwise QR for large data) instead of the normal equations, with
+  a warning. As in R's `glm.fit`, a first iteration without valid fitted values is an error, and
+  fitted probabilities of 0 or 1 give a warning.
+* An empty cardinality match is an error. Zero-variance variance ratios no longer emit a
+  division warning.
+* Source code is ASCII only.
+* **License corrected to GPL-3.0-or-later**: `_quick.py` and `_genetic.py` translate code from
+  R packages licensed GPL (>= 3) and GPL-3 (quickmatch, scclust, Matching).
+  `docs/PROVENANCE.md` lists every translated source and bundled dataset with its license.
+* The source distribution includes the tests with their R reference results, the R scripts
+  that generate them, the benchmark scripts, the replication script and the documentation.
+* Validation: a case ledger classifies every comparison with R (identical, equal weights with
+  other pairs, tie at the first divergence with a trace, lower/equal total distance, different
+  retention, same error, unresolved); pairs and subclasses are compared, not only weights.
+  New configurations: negative covariate calipers, `unit_id`, log and Cauchit links (250
+  comparisons). Effect estimates are checked against `marginaleffects::avg_comparisons()` on
+  identical matched sets.
+
 ## 0.1.5 (2026-12-15)
 
 * Formulas accept R's `.` for every column except the treatment, with `- name` to remove

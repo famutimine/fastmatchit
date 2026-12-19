@@ -109,7 +109,20 @@ def part1():
                         distance="mahalanobis", exact=["married"],
                         caliper={"age": 0.25}, std_caliper=True)
         print(m3)
-        print(m3.summary(un=False).nn)
+        print(m3.summary(un=False).nn.loc[["Matched", "Unmatched"]])
+        try:
+            fm.matchit(f, data=lalonde, method="full", max_contorls=3)
+        except TypeError as e:
+            print(f"TypeError: {e}")
+        # Section 4.4: design checks mentioned in the text
+        m4 = fm.matchit(f, data=lalonde, method="full", estimand="ATT", caliper=0.1)
+        e4 = m4.estimate_effect("re78")
+        print("full matching, caliper 0.1:", round(e4.estimate), round(e4.std_error),
+              int(((m4.weights > 0) & (m4.treat == 1)).sum()), "treated retained")
+        md2 = m2.match_data()
+        wc = md2.weights[md2.treat == 0]
+        print("largest control weight:", round(float(wc.max()), 1),
+              "share of ten largest:", round(float(wc.nlargest(10).sum() / wc.sum()), 3))
     (OUT / "section4_output.txt").write_text(buf.getvalue())
     print(buf.getvalue())
 
