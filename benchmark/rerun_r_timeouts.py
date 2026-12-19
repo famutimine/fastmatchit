@@ -60,7 +60,7 @@ def main():
         out = rb.RAW / f"r_{key}_{n}_rerun.json"
         cmd = [rscript, str(HERE / "bench_r.R"), str(csv), key, str(out)]
         started = time.strftime("%Y-%m-%d %H:%M")
-        status, wall, msg = rb.run(cmd, limit if limit is not None else 10 ** 9)
+        status, wall, msg, err, ran = rb.run(cmd, limit if limit is not None else 10 ** 9)
         rec = dict(n=n, method=key, started=started, limit_seconds=limit,
                    r_status=status if status == "ok" else f"{status} {msg}".strip(),
                    r_seconds=None, process_wall_seconds=round(wall, 1), agreement="")

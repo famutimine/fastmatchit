@@ -115,6 +115,7 @@ res = dict(method=key, n_treated=nt, n_control=nc, generate_seconds=gen_s, match
            extra_incremental_mb=None if pe is None else (pe.peak - pe.base) / 2**20,
            solver_status=";".join(sorted({str(r.get("status")) for r in (m.solver_info or [])})) or None)
 if do_effect:
-    res.update(effect=e.estimate, effect_se=e.std_error)
+    res.update(effect=e.estimate, effect_se=e.std_error, effect_vcov=e.vcov, effect_df=e.df,
+               effect_conf_low=e.conf_low, effect_conf_high=e.conf_high)
 pathlib.Path(out).write_text(json.dumps(res, indent=1))
 print(json.dumps(res))

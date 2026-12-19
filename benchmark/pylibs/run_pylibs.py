@@ -1,14 +1,18 @@
 """Compare Python matching libraries on the benchmark data (fastmatchit and others).
 
-Usage (from the benchmark folder, after run_benchmark.py so data/ and results/raw/ exist):
-    python pylibs/run_pylibs.py
+Usage (from the benchmark folder, after make_data.py; R results from run_benchmark.py):
+    python pylibs/run_pylibs.py --r-raw results/raw
     python pylibs/run_pylibs.py --sizes 1000 10000 --libs fastmatchit pymatchit-causal
 
-Each library, method and size runs in its own process with a time limit (default 900 s).
-For every run it records the time, the number of matched units, the largest absolute
-standardized mean difference after matching, and whether the match is identical to R MatchIt
-(same matching weights; for optimal and full matching, the total distance relative to R).
-Results: pylibs/results_pylibs/ (results.csv, results.md, raw/).
+The same protocol applies to every library: each library, method and size runs in
+`--processes` fresh processes with a time limit; in each, the first call and then up to
+`--steady` further calls are timed (bench_lib.py). The table reports the median over
+processes of the first-call and steady times, the number of matched units, the largest
+absolute standardized mean difference after matching, and agreement with R MatchIt.
+Outcomes are recorded as: ok; not supported by the library (the adapter has no equivalent
+method); failed (an error, message kept); out of memory; timeout; not attempted (the same
+configuration failed at a smaller size). Standard error of every worker is kept in raw/.
+Results: pylibs/results_pylibs/ (results.csv, results.md, raw/, environment.json).
 """
 import argparse
 import json
@@ -70,14 +74,18 @@ def versions():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sizes", type=int, nargs="+", default=[1000, 10000, 100000, 1000000])
+    ap.add_argument("--sizes", type=int, nargs="+", default=[1000, 10000, 100000])
     ap.add_argument("--libs", nargs="+", default=list(LIB_METHODS))
-    ap.add_argument("--timeout", type=int, default=900)
-    ap.add_argument("--repeats", type=int, default=1)
+    ap.add_argument("--timeout", type=int, default=600)
+    ap.add_argument("--processes", type=int, default=3)
+    ap.add_argument("--steady", type=int, default=2)
+    ap.add_argument("--r-raw", default=None, help="folder with R results r_<method>_<n>.json")
+    ap.add_argument("--out", default=None, help="output folder (default pylibs/results_pylibs)")
     ap.add_argument("--append", action="store_true",
                     help="keep earlier results of other libraries in results.csv (rerun only --libs)")
     a = ap.parse_args()
-    out = HERE / "results_pylibs"
+    out = pathlib.Path(a.out) if a.out else HERE / "results_pylibs"
+    rraw = pathlib.Path(a.r_raw) if a.r_raw else rb.RAW
     (out / "raw").mkdir(parents=True, exist_ok=True)
     env = versions()
     env["date"] = time.strftime("%Y-%m-%d %H:%M")
@@ -104,26 +112,45 @@ def main():
             for key in LIB_METHODS[lib]:
                 rec = dict(n=n, library=lib, method=key)
                 if (lib, key) in failed:
-                    rec["status"] = "not run (failed at smaller n)"
+                    rec["status"] = "not attempted (failed at a smaller size)"
                     rows.append(rec)
                     continue
-                f = out / "raw" / f"{lib}_{key}_{n}.json"
-                cmd = [sys.executable, str(HERE / "bench_lib.py"), lib, key, str(csv), str(f),
-                       str(a.repeats)]
-                status, wall, msg = rb.run(cmd, a.timeout)
-                if status != "ok":
-                    rec["status"] = f"{status} {msg}".strip()[:80]
-                    failed.add((lib, key))
-                else:
+                firsts, steadies, r = [], [], None
+                for proc in range(a.processes):
+                    f = out / "raw" / f"{lib}_{key}_{n}_p{proc}.json"
+                    cmd = [sys.executable, str(HERE / "bench_lib.py"), lib, key, str(csv), str(f),
+                           str(a.steady)]
+                    status, wall, msg, err, _ = rb.run(cmd, a.timeout)
+                    (out / "raw" / f"{lib}_{key}_{n}_p{proc}.stderr.txt").write_text(err or "")
+                    if status != "ok":
+                        rec["status"] = {"timeout": "timeout"}.get(status, status if status.startswith(
+                            "out of memory") else f"failed: {msg}".strip())[:120]
+                        failed.add((lib, key))
+                        r = None
+                        break
                     r = json.loads(f.read_text())
                     if r["status"] != "ok":
                         rec["status"] = r["status"]
-                        rows.append(rec)
-                        continue
+                        break
+                    firsts.append(r["first_seconds"])
+                    if r.get("steady_seconds") is not None:
+                        steadies.append(r["steady_seconds"])
+                if r is None or r.get("status") != "ok":
+                    rows.append(rec)
+                    print(f"n={n:>8} {lib:17s} {key:16s} {rec['status'][:60]}", flush=True)
+                    pd.DataFrame(rows).to_csv(out / "results.csv", index=False, lineterminator="\n")
+                    continue
+                if True:
                     w = np.asarray(r["weights"], float)
-                    rec.update(status="ok", seconds=r["seconds"], n_matched=int((w > 0).sum()),
+                    rec.update(status="ok", processes=len(firsts),
+                               first_seconds=float(np.median(firsts)), first_all=firsts,
+                               steady_seconds=float(np.median(steadies)) if steadies else np.nan,
+                               n_matched=int((w > 0).sum()),
+                               n_treated_matched=int(((w > 0) & (treat == 1)).sum()),
+                               n_control_matched=int(((w > 0) & (treat == 0)).sum()),
+                               max_weight=float(w.max()),
                                max_abs_smd=round(max_abs_smd(d, w), 4))
-                    rf = rb.RAW / f"r_{key}_{n}.json"
+                    rf = rraw / f"r_{key}_{n}.json"
                     if rf.exists():
                         R = json.loads(rf.read_text())
                         pyrec = {"weights": w, "subclass": r.get("subclass", []),
@@ -145,7 +172,7 @@ def main():
                         rec["vs_R"] = "no R result"
                 rows.append(rec)
                 print(f"n={n:>8} {lib:17s} {key:16s} {rec['status'][:30]:30s} "
-                      f"{rec.get('seconds', float('nan')):9.3f}s  maxSMD={rec.get('max_abs_smd', '')}  "
+                      f"{rec.get('first_seconds', float('nan')):9.3f}s  maxSMD={rec.get('max_abs_smd', '')}  "
                       f"{rec.get('vs_R', '')}", flush=True)
                 pd.DataFrame(rows).to_csv(out / "results.csv", index=False, lineterminator="\n")
 
@@ -155,13 +182,15 @@ def main():
     lines = ["# Python matching libraries on the benchmark data", "",
              "Versions: " + ", ".join(f"{k} {v}" for k, v in env.items() if k not in ("date", "platform")),
              f"Machine: {env['platform']}; date {env['date']}", "",
-             "Seconds for one matching call including propensity score estimation (data loading "
-             "excluded). Max |SMD|: largest absolute standardized mean difference over covariates "
-             "after matching. vs R: agreement with R MatchIt on the same data and settings.", "",
-             "| n | library | method | seconds | matched | max abs SMD | same units as R | vs R MatchIt |",
-             "|---|---|---|---|---|---|---|---|"]
+             "First and steady: median over fresh processes of the first matching call and of the "
+             "later calls in the same process, including propensity score estimation (import and "
+             "data loading excluded). Max |SMD|: largest absolute standardized mean difference over "
+             "covariates after matching. vs R: agreement with R MatchIt on the same data and settings.", "",
+             "| n | library | method | first (s) | steady (s) | matched | max abs SMD | same units as R | vs R MatchIt |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for r in df.to_dict("records"):
-        sec = f"{r['seconds']:.3f}" if r.get("status") == "ok" else r.get("status", "")
+        sec = (f"{r['first_seconds']:.3f} | " + (f"{r['steady_seconds']:.3f}" if pd.notna(r.get('steady_seconds')) else "")) \
+            if r.get("status") == "ok" else r.get("status", "") + " | "
         nm = f"{int(r['n_matched']):,}" if r.get("status") == "ok" else ""
         sm = f"{r['max_abs_smd']:.3f}" if r.get("status") == "ok" else ""
         su = {True: "yes", False: "no"}.get(r.get("same_units_as_R"), "")

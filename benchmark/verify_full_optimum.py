@@ -17,7 +17,7 @@ import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
 n = sys.argv[1] if len(sys.argv) > 1 else "10000"
-t = pd.read_csv(f"data/sim_{n}.csv")["treat"].to_numpy()
+t = pd.read_csv(f"data_v2/sim_{n}.csv")["treat"].to_numpy()
 py = json.load(open(f"results/raw/py_full_{n}.json"))
 r = json.load(open(f"results/raw/r_full_{n}.json"))
 x = np.array(py["distance"], float)

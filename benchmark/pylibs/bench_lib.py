@@ -188,33 +188,45 @@ LIBS = {"fastmatchit": fastmatchit_run, "cohortmatch": cohortmatch_run, "pymatch
 
 
 def main():
+    """One fresh process per library, method and size, with the same rules for every library:
+    the first call is timed as it comes (it includes any lazy compilation, such as Numba's,
+    or caching a library does on first use), then up to `steady` further calls are timed while
+    the process has spent under STEADY_BUDGET seconds in timed calls. Import and data loading
+    are not timed."""
     lib, key, csv, out = sys.argv[1:5]
-    repeats = int(sys.argv[5]) if len(sys.argv) > 5 else 1
+    steady = int(sys.argv[5]) if len(sys.argv) > 5 else 2
     d = pd.read_csv(csv)
     d["cat"] = d["cat"].astype("category")
-    if lib == "fastmatchit":                     # compile the Numba kernels first (not timed)
-        go_w, _ = fastmatchit_run(key, d.head(3000).copy())
-        go_w()
     try:
         go, to_w = LIBS[lib](key, d)
     except NotImplementedError:
-        pathlib.Path(out).write_text(json.dumps({"status": "not available"}))
+        pathlib.Path(out).write_text(json.dumps({"status": "not supported by the library"}))
         return
+    t0 = time.perf_counter()
+    res = go()
+    first = time.perf_counter() - t0
     times = []
-    res = None
-    for _ in range(repeats):
+    spent = first
+    for _ in range(steady):
+        if spent > STEADY_BUDGET:
+            break
         t0 = time.perf_counter()
         res = go()
         times.append(time.perf_counter() - t0)
+        spent += times[-1]
     w = to_w(res)
-    rec = {"status": "ok", "seconds": float(np.median(times)), "all_seconds": times,
+    rec = {"status": "ok", "first_seconds": first,
+           "steady_seconds": float(np.median(times)) if times else None, "steady_all": times,
            "weights": w.tolist()}
     sub = {"fastmatchit": fastmatchit_subclass, "pymatchit-causal": pymatchit_subclass}.get(lib)
     if sub is not None:
-        s = sub(res)
-        if s is not None:
-            rec["subclass"] = s
+        s_ = sub(res)
+        if s_ is not None:
+            rec["subclass"] = s_
     pathlib.Path(out).write_text(json.dumps(rec))
+
+
+STEADY_BUDGET = 60.0
 
 
 if __name__ == "__main__":

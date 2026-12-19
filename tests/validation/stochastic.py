@@ -3,8 +3,10 @@
 Genetic matching is stochastic, and cardinality matching is a time-limited mixed integer
 program, so neither is compared unit by unit. For each dataset this script records, per seed
 (genetic) or per tolerance (cardinality): matched counts by group, effective sample size of
-the controls, the largest and mean absolute standardized mean difference, the largest eCDF
-difference, and for cardinality the solver status and optimality gap.
+the controls, the largest and mean absolute standardized mean difference over the covariates
+(rows selected by name, so the score row is never counted and no covariate is dropped), the
+largest eCDF difference, and for cardinality the solver status and optimality gap (Python
+only: MatchIt does not return them).
 
     python tests/validation/stochastic.py OUTPUT_DIR [path/to/Rscript]
 
@@ -29,7 +31,7 @@ from grid import DATASETS  # noqa: E402
 from ledger import data  # noqa: E402
 
 SETS = ["lalonde", "lalonde_dw", "nuclearplants"]
-SEEDS = list(range(1, 11))
+SEEDS = list(range(1, 31))
 POP = 100
 TOLS = [0.1, 0.05, 0.01]
 TIME = 60
@@ -44,8 +46,9 @@ def _row(ds, method, setting, m, secs, info=None):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         s = m.summary().sum_matched
-    smd = np.abs(s.iloc[1:, 2].to_numpy(float))
-    ecdf = s.iloc[1:, 5].to_numpy(float) if s.shape[1] > 5 else np.array([np.nan])
+    covs = s.loc[[i for i in s.index if i != "distance"]]      # by name: no score row here
+    smd = np.abs(covs["Std. Mean Diff."].to_numpy(float))
+    ecdf = covs["eCDF Max"].to_numpy(float) if "eCDF Max" in covs else np.array([np.nan])
     t = m.treat.to_numpy()
     w = m.weights.to_numpy()
     r = dict(dataset=ds, method=method, setting=setting, seconds=secs,
@@ -92,7 +95,9 @@ out <- list()
 ess <- function(w) { w <- w[w > 0]; if (length(w)) sum(w)^2 / sum(w^2) else 0 }
 row <- function(ds, method, setting, m, secs, status = NA, gap = NA) {
   s <- summary(m)$sum.matched
-  smd <- abs(s[-1, 3]); ecdf <- if (ncol(s) >= 6) s[-1, 6] else NA
+  s <- s[rownames(s) != "distance", , drop = FALSE]          # by name: no score row here
+  smd <- abs(s[, "Std. Mean Diff."])
+  ecdf <- if ("eCDF Max" %in% colnames(s)) s[, "eCDF Max"] else NA
   w <- m$weights; t <- m$treat
   list(dataset = ds, method = method, setting = setting, seconds = secs,
        matched_treated = sum(w > 0 & t == 1), matched_control = sum(w > 0 & t == 0),
@@ -117,8 +122,8 @@ for (k in seq_along(files)) {
     r <- tryCatch({
       m <- suppressWarnings(matchit(f, data = d, method = "cardinality", tols = tol,
                                     time = tlim, solver = "highs"))
-      st <- if (!is.null(m$obj$status)) as.character(m$obj$status) else NA
-      row(ds, "cardinality", tol, m, proc.time()[["elapsed"]] - t0, st) },
+      # MatchIt does not return the solver status or gap of the integer program
+      row(ds, "cardinality", tol, m, proc.time()[["elapsed"]] - t0, "not reported by MatchIt") },
       error = function(e) list(dataset = ds, method = "cardinality", setting = tol,
                                status = paste("error:", conditionMessage(e))))
     out[[length(out) + 1]] <- r

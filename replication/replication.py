@@ -15,7 +15,7 @@ Inference in Python".
 Usage (from the repository root):
     pip install -r replication/requirements-replication.txt
     python replication/replication.py                 # all parts (about 1.5 hours with R)
-    python replication/replication.py --quick         # smaller sizes, about 15 minutes
+    python replication/replication.py --quick         # smaller sizes, about 30 minutes
     python replication/replication.py --tables-only   # tables and Figure 3 from stored results
     python replication/replication.py --parts 1 2     # selected parts
 
@@ -176,6 +176,31 @@ def part4(sizes, timeout, repeats):
            "--repeats", repeats, "--timeout", timeout, "--results", res]
     cmd += ["--rscript", rs] if rs else ["--skip-r"]
     run("part 4", cmd, "part4_benchmark_log.txt")
+    # a worker can fail inside a successful driver run: check every recorded cell
+    f = res / "results.csv"
+    if not f.exists():
+        fail("part 4", "results.csv was not written")
+        return
+    df = pd.read_csv(f)
+    expected = {(int(n), k) for n in sizes for k in json.loads(
+        (bench / "methods.json").read_text())["methods"]}
+    got = {(int(n), k) for n, k in zip(df["n"], df["method"])}
+    if expected != got:
+        fail("part 4", f"cells missing from results.csv: {sorted(expected - got)[:10]}")
+    for _, r in df.iterrows():
+        for side, col in (("Python", "py_status"), ("R", "r_status")):
+            st = str(r.get(col, ""))
+            if col == "r_status" and not rs:
+                continue
+            if st == "ok":
+                continue
+            # documented outcome: MatchIt's optimal and full matching allocate a dense distance
+            # matrix and run out of memory at 100,000 units on a 16 GB computer (Section 6)
+            if side == "R" and st.startswith("out of memory") and int(r["n"]) >= 100_000 \
+                    and str(r["method"]).startswith(("optimal", "full")):
+                log(f"  expected: R n={int(r['n'])} {r['method']}: {st}")
+                continue
+            fail("part 4", f"{side} n={int(r['n'])} {r['method']}: {st}")
 
 
 # --------------------------------------------------------------------------- part 5
@@ -252,8 +277,10 @@ def main():
         if 3 in a.parts:
             part3()
         if 4 in a.parts:
+            # R's full matching at 10,000 units takes about 140 s per call; a process makes a
+            # first call and up to two steady calls, so the limit allows for all three
             part4([1000, 10000] if a.quick else [1000, 10000, 100000],
-                  120 if a.quick else 1800, 1 if a.quick else 3)
+                  900 if a.quick else 1800, 1 if a.quick else 3)
         if 5 in a.parts:
             part5(100_000 if a.quick else 1_000_000)
     info["minutes"] = round((time.time() - t0) / 60, 1)

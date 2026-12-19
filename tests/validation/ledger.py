@@ -13,8 +13,23 @@ Every configuration is classified into exactly one category:
   equal total distance         optimal/full: same total (identical or different subclasses)
   different retention          optimal/full: a different number of units retained
   higher total distance        optimal/full: larger total than R (a failure)
-  error, same reason           both raise an error with the same message
+  error, same reason           both raise an error for the same documented condition (see
+                               ERROR_CONDITIONS) and with the same normalized full message
   error mismatch               only one package raises, or the reasons differ (a failure)
+
+Balance tables are compared by row and column name (factor-level names are compared without
+separators: R writes "raceblack", fastmatchit "race_black"); a missing or extra row or column
+is a difference. Structure (pairs or subclasses) must be available on both sides; when it is
+not, the case cannot be "identical". For every design with subclasses the ledger also counts
+the units whose set of subclass companions differs (label-invariant), which can exceed the
+number of units whose weight differs.
+
+Ties: for score-based nearest neighbor matching the two candidate distances are recomputed
+from both packages' scores. For Mahalanobis and other covariate distances, the R-side
+distances come from tests/fixtures/r_ties.json, computed in R with MatchIt's own covariate
+transformation (tests/validation/r_ties.R); without them the case is "unresolved". Only the
+first divergent decision is checked: later differences are consequences of it under both
+packages' rules, but are not themselves verified to be ties.
 
 Run as a script to write the ledger CSV and the summary table:
     python tests/validation/ledger.py OUTPUT_DIR
@@ -37,6 +52,12 @@ sys.path.insert(0, str(HERE))
 from grid import DATASETS, configs, add_derived  # noqa: E402
 
 TIE_TOL = 1e-9
+ERROR_CONDITIONS = {
+    "glm without valid starting values": r"no valid set of coefficients has been found",
+    "subclass min_n cannot be met": r"not enough units to fit \d+ treated and control units",
+    "cem matched no units": r"no units were matched",
+    "cardinality matched no units": r"no units were matched; .*tols",
+}
 STRICT = {"identical", "lower total distance", "equal total distance", "error, same reason"}
 FAILURES = {"higher total distance", "error mismatch"}
 
@@ -64,7 +85,45 @@ def _arr(v):
 
 def _norm_msg(s):
     s = re.sub(r"^\(from \S*\)\s+", "", str(s).strip())   # R's "(from `stats::glm()`)" prefix
-    return " ".join(re.sub(r"[^a-z ]", " ", s.lower()).split())[:40]
+    return " ".join(re.sub(r"[^a-z0-9 ]", " ", s.lower()).split())
+
+
+def _condition(s):
+    """Documented error condition of a message (None if not recognized)."""
+    s = " ".join(str(s).lower().split())
+    hits = [k for k, pat in ERROR_CONDITIONS.items() if re.search(pat, s)]
+    return hits[-1] if hits else None
+
+
+def _norm_name(s):
+    return re.sub(r"[^0-9a-z]", "", str(s).lower())
+
+
+def _companion_differences(a, b):
+    """Units whose set of subclass companions (other members of their subclass, or none
+    when unmatched) differs between two labelings; invariant to the labels themselves."""
+    def sets(sub):
+        sub = np.asarray(sub)
+        out = [frozenset()] * len(sub)
+        for s_ in np.unique(sub[sub >= 0]):
+            mem = np.nonzero(sub == s_)[0]
+            fs = frozenset(mem.tolist())
+            for i in mem:
+                out[i] = fs
+        return out
+    sa, sb = sets(a), sets(b)
+    return int(sum(x != y for x, y in zip(sa, sb)))
+
+
+_RTIES = None
+
+
+def _r_ties():
+    global _RTIES
+    if _RTIES is None:
+        p = FIX / "r_ties.json"
+        _RTIES = json.loads(p.read_text()) if p.exists() else {}
+    return _RTIES
 
 
 def _partition_equal(a, b):
@@ -171,12 +230,22 @@ def _first_divergence(ds, cfg, d, m, ref, py_pairs, r_pairs):
         else:
             scale = max(abs(da), abs(db))
         tie_py = abs(da - db) <= TIE_TOL * max(scale, 1e-300)
-        tie_r = True
-        if rx is not None and score_based:
+        out = dict(unit=i, py_control=ca, r_control=cb, d_py=da, d_r=db)
+        tie_r = False
+        if score_based and rx is not None:
             ra, rb = abs(rx[i] - rx[ca]), abs(rx[i] - rx[cb])
+            out.update(r_d_py=ra, r_d_r=rb, r_check="R scores")
             tie_r = abs(ra - rb) <= TIE_TOL * max(abs(rx[i]), abs(rx[ca]), abs(rx[cb]), 1e-300)
-        verdict = "tie at first divergence" if (tie_py and tie_r) else "unresolved"
-        return dict(unit=i, py_control=ca, r_control=cb, d_py=da, d_r=db, verdict=verdict)
+        elif not score_based:
+            rt = _r_ties().get(f"{ds}/{cfg['name']}")
+            if rt and rt["unit"] == i and rt["py_control"] == ca and rt["r_control"] == cb:
+                ra, rb = rt["d_py_control"], rt["d_r_control"]
+                out.update(r_d_py=ra, r_d_r=rb, r_check="R covariate transformation")
+                tie_r = abs(ra - rb) <= TIE_TOL * max(abs(ra), abs(rb), 1e-300)
+            else:
+                out["r_check"] = "R distances not available"
+        out["verdict"] = "tie at first divergence" if (tie_py and tie_r) else "unresolved"
+        return out
     return dict(verdict="unresolved", note="no divergence found in pair lists")
 
 
@@ -195,8 +264,12 @@ def classify(ds, cfg, ref):
     if "error" in ref or err is not None:
         row["r_error"] = ref.get("error")
         row["py_error"] = err
-        if "error" in ref and err is not None and \
-                _norm_msg(ref["error"]) == _norm_msg(err.split(": ", 1)[-1]):
+        py_msg = err.split(": ", 1)[-1] if err is not None else None
+        row["r_condition"] = _condition(ref["error"]) if "error" in ref else None
+        row["py_condition"] = _condition(py_msg) if py_msg is not None else None
+        if "error" in ref and err is not None and row["r_condition"] is not None and \
+                row["r_condition"] == row["py_condition"] and \
+                _norm_msg(ref["error"]) == _norm_msg(py_msg):
             row["category"] = "error, same reason"
         else:
             row["category"] = "error mismatch"
@@ -215,20 +288,37 @@ def classify(ds, cfg, ref):
                ess_treated_py=_ess(w[t == 1]), ess_treated_r=_ess(rw[t == 1]))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        s = m.summary().sum_matched.to_numpy()
-    r = np.array([[np.nan if v is None else v for v in rr] for rr in ref["sum_matched"]], float)
-    k = min(s.shape[1], r.shape[1])
-    same_bal = s.shape[0] == r.shape[0] and np.allclose(s[:, :k], r[:, :k], atol=1e-6, rtol=1e-6,
-                                                         equal_nan=True)
-    # the same, without the pair distance column (which depends on the pairing, not the weights)
-    kk = min(k, 6)
-    same_bal_weights = s.shape[0] == r.shape[0] and np.allclose(
-        s[:, :kk], r[:, :kk], atol=1e-6, rtol=1e-6, equal_nan=True)
+        sm = m.summary().sum_matched
+    # explicit matching of named rows and columns
+    rr_names = [_norm_name(x) for x in ref.get("sum_rows", [])]
+    pr_names = [_norm_name(x) for x in sm.index]
+    rc_names = list(ref.get("sum_cols", []))
+    rmat = pd.DataFrame([[np.nan if v is None else v for v in rr] for rr in ref["sum_matched"]],
+                        index=rr_names, columns=rc_names, dtype=float)
+    pmat = pd.DataFrame(sm.to_numpy(float), index=pr_names, columns=list(sm.columns))
+    same_rows = sorted(rr_names) == sorted(pr_names) and len(set(rr_names)) == len(rr_names)
+    same_cols = set(rc_names) == set(pmat.columns)
+    agree = {}
+    if same_rows:
+        for c in rc_names:
+            if c in pmat.columns:
+                agree[c] = bool(np.allclose(pmat.loc[rr_names, c].to_numpy(),
+                                            rmat[c].to_numpy(), atol=1e-6, rtol=1e-6,
+                                            equal_nan=True))
+    pair_col = "Std. Pair Dist."
+    same_bal = same_rows and same_cols and all(agree.values())
+    same_bal_weights = same_rows and all(v for c, v in agree.items() if c != pair_col) and \
+        set(rc_names) - {pair_col} <= set(pmat.columns)
     row["balance_identical"] = bool(same_bal)
-    if s.shape[0] == r.shape[0]:
-        row["max_abs_smd_diff"] = float(np.nanmax(np.abs(s[1:, 2] - r[1:, 2]))) if s.shape[0] > 1 else 0.0
-    row["max_abs_smd_py"] = float(np.nanmax(np.abs(s[1:, 2]))) if s.shape[0] > 1 else np.nan
-    row["max_abs_smd_r"] = float(np.nanmax(np.abs(r[1:, 2]))) if r.shape[0] > 1 else np.nan
+    row["balance_columns_differ"] = ";".join(c for c, v in agree.items() if not v) if same_rows \
+        else "row names differ"
+    smd = "Std. Mean Diff."
+    covs = [n_ for n_ in rr_names if n_ != "distance"]
+    if same_rows and smd in agree and covs:
+        dsm = np.abs(pmat.loc[covs, smd].to_numpy() - rmat.loc[covs, smd].to_numpy())
+        row["max_abs_smd_diff"] = float(np.nanmax(dsm))
+        row["max_abs_smd_py"] = float(np.nanmax(np.abs(pmat.loc[covs, smd].to_numpy())))
+        row["max_abs_smd_r"] = float(np.nanmax(np.abs(rmat.loc[covs, smd].to_numpy())))
     if m.distance is not None and "distance" in ref and cfg["method"] != "cem":
         rx_ = _arr(ref["distance"])
         ok_ = np.isfinite(rx_)
@@ -237,17 +327,19 @@ def classify(ds, cfg, ref):
     py_pairs = _py_pairs(m)
     r_pairs = _r_pairs(ref, t, 0 if m.estimand == "ATC" else 1) if cfg["method"] == "nearest" \
         and not cfg["py"].get("replace") else _r_pairs(ref)
+    if m.subclass is not None and "subclass" in ref:
+        psub_ = np.asarray(pd.to_numeric(m.subclass.astype(object)).fillna(-1), int)
+        rsub_ = np.array([-1 if v is None else v for v in ref["subclass"]], int)
+        row["n_companions_differ"] = _companion_differences(psub_, rsub_)
     if py_pairs is not None and r_pairs is not None:
-        same_struct = py_pairs == {k_: v for k_, v in r_pairs.items() if k_ in py_pairs} and \
-            set(py_pairs) == set(r_pairs)
+        same_struct = py_pairs == r_pairs
         row["pairs_identical"] = bool(same_struct)
     elif m.subclass is not None and "subclass" in ref:
-        psub = np.asarray(pd.to_numeric(m.subclass.astype(object)).fillna(-1), int)
-        rsub = np.array([-1 if v is None else v for v in ref["subclass"]], int)
-        same_struct = _partition_equal(psub, rsub)
+        same_struct = _partition_equal(psub_, rsub_)
         row["partition_identical"] = bool(same_struct)
     else:
-        same_struct = True
+        same_struct = None                 # structure not available: never "identical"
+        row["structure"] = "not available"
     if cfg["check"] == "cost":
         x = _arr(ref["distance"]) if "distance" in ref else m.distance.to_numpy()
         psub = np.asarray(pd.to_numeric(m.subclass.astype(object)).fillna(-1), int)
@@ -266,7 +358,7 @@ def classify(ds, cfg, ref):
         else:
             row["category"] = "higher total distance"
         return row
-    if not differ.any() and same_bal and same_struct:
+    if not differ.any() and same_bal and same_struct is True:
         row["category"] = "identical"
     elif not differ.any() and same_bal_weights:
         row["category"] = "equal weights, other pairs"
@@ -281,10 +373,12 @@ def classify(ds, cfg, ref):
 
 def build(out_dir=None):
     ref = load_reference()
-    rows = [classify(ds, c, ref[ds][c["name"]]) if c["name"] in ref[ds] else
-            dict(dataset=ds, config=c["name"], method=c["method"], check=c["check"],
-                 category="no R reference")
-            for ds in DATASETS for c in configs(ds)]
+    expected = {(ds, c["name"]) for ds in DATASETS for c in configs(ds)}
+    stored = {(ds, k) for ds in DATASETS for k in ref.get(ds, {})}
+    if expected != stored:
+        raise RuntimeError(f"reference keys differ from the grid: missing {sorted(expected - stored)}, "
+                           f"extra {sorted(stored - expected)}")
+    rows = [classify(ds, c, ref[ds][c["name"]]) for ds in DATASETS for c in configs(ds)]
     led = pd.DataFrame(rows)
     summ = led.pivot_table(index="method", columns="category", values="config", aggfunc="count",
                            fill_value=0)

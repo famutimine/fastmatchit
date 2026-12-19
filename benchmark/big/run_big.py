@@ -104,7 +104,8 @@ def main():
                    extra_incremental_gb=None if r.get("extra_incremental_mb") is None
                    else round(r["extra_incremental_mb"] / 1024, 2),
                    solver_status=r.get("solver_status"),
-                   effect=r.get("effect"), effect_se=r.get("effect_se"))
+                   effect=r.get("effect"), effect_se=r.get("effect_se"),
+                   effect_vcov=r.get("effect_vcov"), effect_df=r.get("effect_df"))
         rows.append(row)
         ms = "" if row["match_seconds"] is None else f"{row['match_seconds']:.1f}s"
         es = "" if row["extra_seconds"] is None else f" (+{row['extra_seconds']:.1f}s)"
