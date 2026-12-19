@@ -11,6 +11,7 @@ standard error is exact: se = sqrt(c' V c).
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -45,6 +46,10 @@ class EffectResult:
     covariates: list = field(default_factory=list)
     interaction: bool = True
     coefficients: pd.DataFrame | None = None
+    contrast: pd.Series | None = None
+    n_clusters: dict | None = None
+    df_resid: int | None = None
+    notes: list = field(default_factory=list)
 
     def to_frame(self) -> pd.DataFrame:
         """One-row DataFrame with the estimate and its uncertainty."""
@@ -77,7 +82,8 @@ class EffectResult:
             f" Covariate adjustment: {adj}",
             f" Standard errors: {se_txt}",
             f" Sample: {self.n} rows ({self.n_treated} treated, {self.n_control} control)",
-        ])
+        ] + ([f" Clusters: " + ", ".join(f"{k} {v}" for k, v in self.n_clusters.items())]
+             if self.n_clusters else []) + [f" Note: {t}" for t in self.notes])
 
 
 def _ci_labels(level):
@@ -151,8 +157,14 @@ def _cluster_sums(X, u, codes, G):
     return S
 
 
-def _vcov(X, w, resid, kind, clusters):
+MIN_CLUSTERS_WARN = 20
+
+
+def _vcov(X, w, resid, kind, clusters, notes=None):
     n, k = X.shape
+    if n <= k:
+        raise ValueError(f"no residual degrees of freedom: {n} rows for {k} coefficients; "
+                         "use fewer covariates or interaction=False")
     B = np.linalg.inv(_cross(X, w))
     u = w * resid                       # score of row i is u_i x_i
     if kind == "const":
@@ -172,8 +184,12 @@ def _vcov(X, w, resid, kind, clusters):
                 else:
                     codes, uniq = pd.factorize(clusters[combo[0]], sort=False)
                 G = len(uniq)
+                if G < 2:
+                    raise ValueError(f"cluster variable {' x '.join(combo)} has {G} cluster; "
+                                     "cluster-robust standard errors need at least two clusters "
+                                     "(with one cluster the score sum is zero by construction)")
                 S = _cluster_sums(X, u, np.asarray(codes), G)
-                adj = G / (G - 1) if G > 1 else 1.0
+                adj = G / (G - 1)
                 V += (-1) ** (r + 1) * adj * (S.T @ S)
         return B @ V @ B * (n - 1) / (n - k)
     # heteroskedasticity-consistent types, as in sandwich::vcovHC for a weighted lm
@@ -183,6 +199,9 @@ def _vcov(X, w, resid, kind, clusters):
         e2 = u[s0:s0 + _BLOCK] ** 2
         if kind in ("HC2", "HC3"):
             h = np.einsum("ij,jk,ik->i", Xb, B, Xb) * w[s0:s0 + _BLOCK]
+            if notes is not None and (h > 1 - 1e-8).any() and "leverage" not in " ".join(notes):
+                notes.append(f"{kind}: some observations have leverage 1; their residuals carry "
+                             "no information and the standard error may be understated")
             h = np.clip(h, 0, 1 - 1e-12)
             e2 = e2 / (1 - h) if kind == "HC2" else e2 / (1 - h) ** 2
         meat += (Xb * e2[:, None]).T @ Xb
@@ -352,12 +371,35 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         clusters = sub[cluster].reset_index(drop=True)
     else:
         cluster = None
-    V = _vcov(X, w, resid, vcov, clusters)
+    notes = []
+    n_clusters = None
+    if clusters is not None:
+        n_clusters = {c: int(clusters[c].nunique()) for c in clusters.columns}
+        few = [c for c, g in n_clusters.items() if g < MIN_CLUSTERS_WARN]
+        if few and min(n_clusters.values()) >= 2:
+            notes.append(f"few clusters ({', '.join(f'{c}: {n_clusters[c]}' for c in few)}); "
+                         "cluster-robust standard errors and normal intervals may be unreliable")
+    V = _vcov(X, w, resid, vcov, clusters, notes)
 
     est = float(cvec @ beta)
-    se = float(np.sqrt(max(cvec @ V @ cvec, 0.0)))
-    z = est / se if se > 0 else np.nan
-    pval = float(2 * stats.norm.sf(abs(z))) if se > 0 else np.nan
+    var = float(cvec @ V @ cvec)
+    scale = float(np.abs(cvec) @ np.abs(V) @ np.abs(cvec))
+    tol = 1e-10 * scale if scale > 0 else 0.0
+    if var < -tol:
+        notes.append(f"the estimated variance of the contrast is negative ({var:.3g}); "
+                     "inference is unavailable (often a sign of too few clusters in a "
+                     "multiway clustering)")
+        se = np.nan
+    elif var <= tol:
+        notes.append("the estimated standard error is zero; inference is unavailable")
+        se = np.nan
+    else:
+        se = float(np.sqrt(var))
+    for t in notes:
+        warnings.warn(t, UserWarning, stacklevel=2)
+    ok_se = np.isfinite(se) and se > 0
+    z = est / se if ok_se else np.nan
+    pval = float(2 * stats.norm.sf(abs(z))) if ok_se else np.nan
     q = stats.norm.ppf(1 - (1 - conf_level) / 2)
 
     bse = np.sqrt(np.clip(np.diag(V), 0, None))
@@ -368,4 +410,6 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
                         estimand=estimand, outcome=outcome, treatment=tname, vcov=vcov,
                         cluster=cluster, n=n, n_treated=int((a == 1).sum()),
                         n_control=int((a == 0).sum()), covariates=cov_names,
-                        interaction=interaction, coefficients=coef)
+                        interaction=interaction, coefficients=coef,
+                        contrast=pd.Series(cvec, index=names), n_clusters=n_clusters,
+                        df_resid=int(n - X.shape[1]), notes=notes)

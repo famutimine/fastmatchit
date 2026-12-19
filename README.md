@@ -74,7 +74,7 @@ scipy, pandas, numba, formulaic, scikit-learn and matplotlib.
 `ridge`, `elasticnet` (CV with the 1-SE rule), `rpart`, `randomforest` (out-of-bag
 probabilities, as in R), `nnet` (`distance_options={"size": k}`), `cbps` (over-identified
 GMM), `bart` (compiled probit BART), `mahalanobis`, `robust_mahalanobis`, `euclidean`,
-`scaled_euclidean`, a numeric vector, or an N1×N0 / N×N distance matrix.
+`scaled_euclidean`, a numeric vector, or an N1 x N0 / N x N distance matrix.
 
 **Arguments.** `estimand` (ATT/ATC/ATE), `exact`, `mahvars`, `antiexact`, `discard`,
 `reestimate`, `s_weights`, `replace`, `m_order` (largest, smallest, random, data,
@@ -108,7 +108,7 @@ Formulas follow R: `"treat ~ age + I(age^2) + factor(married) + np.log(re74 + 1)
 - **Quick:** identical except where nearest neighbors are exactly tied. Note: R
   4.7.2's `quick` assigns subclasses to *discarded* units when `discard` is used;
   fastmatchit doesn't.
-- **Genetic:** balance comparable to R's GenMatch, about 3× faster. The genetic
+- **Genetic:** balance comparable to R's GenMatch, about 3x faster. The genetic
   algorithm is stochastic, so individual matches differ.
 - **Cardinality:** the same optimal match size as R. When several subsets are equally
   optimal, the chosen subset may differ.
@@ -188,14 +188,14 @@ the results reported in the paper are in `benchmark/results_paper`.
 
 ## Notes
 
-- `genetic` runs one full match per candidate. Cost ≈ `pop_size × generations ×
+- `genetic` runs one full match per candidate. Cost ~ `pop_size x generations x
   (one match)`, so lower `pop_size` for very large data.
 - `cardinality` is a MILP. It's exact, but solve time grows quickly with n; use `time=`
   to cap it.
 - Constrained full matching (`min_controls`, `max_controls`, `omit_fraction`) and
   variable-ratio optimal matching use an LP solver (HiGHS). They're exact, but slower
   than the unconstrained paths at millions of rows.
-- `bart` is MCMC (75 trees × 4 chains by default). Use `distance_options=dict(n_chains=1)`
+- `bart` is MCMC (75 trees x 4 chains by default). Use `distance_options=dict(n_chains=1)`
   for speed.
 
 The [usage guide](https://github.com/famutimine/fastmatchit/blob/main/docs/USAGE.md) covers every method, option and plot, with

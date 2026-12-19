@@ -14,6 +14,7 @@ The result is the exact optimum of the full problem, at near-linear cost.
 """
 from __future__ import annotations
 
+from ._threads import workers as _workers
 import warnings
 import numpy as np
 from numba import njit
@@ -21,6 +22,7 @@ from scipy import sparse
 from scipy.sparse.csgraph import connected_components
 
 from ._lap import solve_assignment
+from ._solverinfo import record
 from ._nn_kernels import _constraints_ok
 from ._weights import weights_from_subclass, mm_from_subclass
 
@@ -263,7 +265,7 @@ def _knn(o: Oracle, K, from_rows=True):
     else:
         tree, Q, nt = cKDTree(Zr), Zc, nr
     kk = min(nt, K if not (o.A.shape[1] or o.cw.shape[0] or o.has_ps_cal) else 4 * K)
-    _, idx = tree.query(Q, k=kk, workers=-1)
+    _, idx = tree.query(Q, k=kk, workers=_workers())
     idx = np.asarray(idx).reshape(len(Q), -1)
     q = np.repeat(np.arange(len(Q)), idx.shape[1])
     t = idx.ravel()
@@ -307,7 +309,7 @@ def _nearest_allowed(o: Oracle, of_rows=True):
     k = 1 if not constrained else min(nt, 16)
     todo = np.arange(len(Q))
     while len(todo):
-        dd, ii = tree.query(Q[todo], k=k, workers=-1)
+        dd, ii = tree.query(Q[todo], k=k, workers=_workers())
         dd = np.asarray(dd).reshape(len(todo), -1)
         ii = np.asarray(ii).reshape(len(todo), -1)
         nxt = []
@@ -440,7 +442,7 @@ def _violations(o: Oracle, alpha, beta, row_rad, col_rad, tol=TOL, max_per=16):
                 continue
             Q, T = (Zr, Zc) if side == "row" else (Zc, Zr)
             tree = cKDTree(T)
-            nb = tree.query_ball_point(Q[sel], r=np.minimum(rad[sel], 1e300), workers=-1,
+            nb = tree.query_ball_point(Q[sel], r=np.minimum(rad[sel], 1e300), workers=_workers(),
                                        return_sorted=False)
             lens = np.fromiter((len(v) for v in nb), np.int64, len(nb))
             if lens.sum() == 0:
@@ -492,16 +494,36 @@ def _greedy_seed(o: Oracle, ratio):
     return rr[ok], cc[ok] - nr
 
 
-def pair_match(o: Oracle, ratio, K0=None, max_iter=100):
+TOL_REL = 1e-9        # certification tolerance, relative to the largest candidate distance
+MAX_ROUNDS = 10_000   # safety limit on certification rounds (each round adds >= 1 new edge)
+
+
+def _tol(cost):
+    """Absolute tolerance for reduced costs: TOL_REL times the largest distance in the graph.
+    Scale invariant: multiplying all distances by s multiplies the tolerance by s."""
+    c = np.abs(np.asarray(cost, float))
+    c = c[np.isfinite(c)]
+    m = float(c.max()) if c.size else 0.0
+    return TOL_REL * m if m > 0 else 1e-300
+
+
+def pair_match(o: Oracle, ratio, K0=None, max_iter=MAX_ROUNDS, problem="optimal pair matching"):
     """Optimal fixed-ratio matching: each row gets exactly `ratio` columns (if feasible).
 
     Returns col assignment array of shape (nr, ratio) with local col indices (-1 if none).
+    Certification: with dual potentials u (rows, one per copy) and v <= 0 (columns) from the
+    sparse solve, every allowed pair outside the graph must satisfy d - max_k u_ik - v_j >= -tol.
+    Because v <= 0, a violating pair has d < max_k u_ik, so a search of radius max_k u_ik around
+    each row finds every violation.
     """
     nr, nc = len(o.rows), len(o.cols)
     unconstrained = not (o.A.shape[1] or o.cw.shape[0] or o.has_ps_cal)
     if o.kind == "1d" and unconstrained and nc >= ratio * nr:
         from ._line import line_pair_match
-        return line_pair_match(o.x[o.rows], o.x[o.cols], ratio), np.zeros(0, np.int64)
+        a = line_pair_match(o.x[o.rows], o.x[o.cols], ratio)
+        _record_pair(problem, "optimal (exact algorithm)", "line flow", nr, nc, ratio, o, a,
+                     rounds=0, edges=0, min_rc=np.nan, gap=0.0, tol=0.0, message="")
+        return a, np.zeros(0, np.int64)
     K = K0 or max(8, 4 * ratio + 4)
     er, ec = _knn(o, K)
     if o.kind != "dense":
@@ -509,99 +531,174 @@ def pair_match(o: Oracle, ratio, K0=None, max_iter=100):
         er, ec = _union_edges(er, ec, er2, ec2, nc)
         gr, gc = _greedy_seed(o, ratio)
         er, ec = _union_edges(er, ec, gr, gc, nc)
-    for _ in range(max_iter):
-        R = nr * ratio
-        rows = np.repeat(np.arange(nr), 0)
-        # replicate each row `ratio` times: copy k of row i -> i * ratio + k
+    status, msg, rounds = None, "", 0
+    min_rc = np.nan
+    while True:
+        rounds += 1
         rr = (er[:, None] * ratio + np.arange(ratio)[None, :]).ravel()
         cc = np.repeat(ec, ratio)
-        cost = np.repeat(o.dist(er, ec), ratio)
-        col4row, row4col, u, v, failed = solve_assignment(R, nc, rr, cc, cost)
+        d_e = o.dist(er, ec)
+        cost = np.repeat(d_e, ratio)
+        col4row, row4col, u, v, failed = solve_assignment(nr * ratio, nc, rr, cc, cost)
+        tol = _tol(d_e)
+        rc = cost - u[rr] - v[cc]
+        min_rc = float(rc.min()) if rc.size else np.nan
         if len(failed) and o.kind != "dense" and K < nc:
             K = min(nc, K * 4)
             er2, ec2 = _knn(o, K)
             er, ec = _union_edges(er, ec, er2, ec2, nc)
             continue
-        # certify: d - u - v >= 0 on all allowed pairs. Row copies: use min u over copies
         if o.kind == "dense":
+            status = "optimal (dense)"
             break
-        urow = u.reshape(nr, ratio).max(1)  # violation for any copy -> d < max_u + v
-        assigned = col4row.reshape(nr, ratio)
-        vr, vc = _violations(o, -urow, -v, row_rad=np.maximum(urow, 0), col_rad=None)
+        urow = u.reshape(nr, ratio).max(1)
+        vr, vc = _violations(o, -urow, -v, row_rad=np.maximum(urow, 0), col_rad=None, tol=tol)
         if not len(vr):
+            status = "optimal"
             break
         er, ec, grew = _grow(er, ec, vr, vc, nc)
         if not grew:
+            status, msg = "not certified", "violating edges already in the graph (numerical)"
             break
-    return col4row.reshape(nr, ratio), failed
+        if rounds >= max_iter:
+            status, msg = "not certified", f"round limit {max_iter} reached"
+            break
+    a = col4row.reshape(nr, ratio)
+    prim = float(cost[(col4row[rr] == cc)].sum()) if len(rr) else 0.0
+    ok_rows = col4row >= 0
+    dual = float(u[ok_rows].sum() + v.sum())
+    _record_pair(problem, status, "sparse assignment", nr, nc, ratio, o, a, rounds=rounds,
+                 edges=len(er), min_rc=min_rc, gap=prim - dual, tol=tol, message=msg)
+    return a, failed
+
+
+def _record_pair(problem, status, algo, nr, nc, ratio, o, a, rounds, edges, min_rc, gap, tol,
+                 message):
+    used = a[a >= 0]
+    rows = np.repeat(np.arange(nr), a.shape[1])[(a >= 0).ravel()]
+    obj = float(o.dist(rows, used).sum()) if len(used) else 0.0
+    record(problem=problem, status=status, algorithm=algo, n_rows=nr, n_cols=nc, ratio=ratio,
+           objective=obj, rounds=rounds, graph_edges=edges, min_reduced_cost=min_rc,
+           duality_gap=gap, tolerance=tol, message=message)
 
 
 # ============================================================================ full matching
 
-def full_match_unconstrained(o: Oracle, K0=None, max_iter=50):
-    """Optimal full matching with no ratio constraints = min-weight edge cover (stars).
+def _cover_cost(o, rows_m, cols_m, nr, nc, okr, okc, mr, mc):
+    cov_r = np.zeros(nr, bool)
+    cov_c = np.zeros(nc, bool)
+    cov_r[rows_m] = True
+    cov_c[cols_m] = True
+    c = float(o.dist(rows_m, cols_m).sum()) if len(rows_m) else 0.0
+    return c + float(mr[~cov_r & okr].sum()) + float(mc[~cov_c & okc].sum())
+
+
+def _tight_max_matching(nr, nc, er, ec, red, u, v, tol):
+    """Among optimal solutions of the edge-cover assignment, one with the most real matches
+    (= the fewest cover edges). Uses only edges with zero reduced cost (complementary
+    slackness) and forces every column with a strictly negative potential to stay matched.
+    Integer costs, so the secondary problem is solved exactly."""
+    rc = red - u[er] - v[ec]
+    tight = np.abs(rc) <= tol
+    dummy_tight = np.abs(-u - v[nc:nc + nr]) <= tol
+    must = v[:nc] < -tol
+    B = float(nr + 1)
+    w = -(1.0 + B * must[ec[tight]])
+    rr = np.r_[er[tight], np.nonzero(dummy_tight)[0]]
+    cc = np.r_[ec[tight], nc + np.nonzero(dummy_tight)[0]]
+    cost = np.r_[w, np.zeros(int(dummy_tight.sum()))]
+    col4row, row4col, _, _, failed = solve_assignment(nr, nc + nr, rr, cc, cost)
+    if len(failed) or not (row4col[:nc][must] >= 0).all():
+        return None
+    return col4row
+
+
+def full_match_unconstrained(o: Oracle, K0=None, max_iter=MAX_ROUNDS,
+                             problem="optimal full matching"):
+    """Optimal full matching with no ratio constraints = minimum-cost edge cover (stars).
+
+    Reduction: cover cost = sum of each unit's cheapest edge + min over matchings M of
+    sum_{(r,c) in M} (d_rc - m_r - m_c), solved as an assignment with one zero-cost dummy
+    column per row. Primary objective: the original distances, certified by LP duality.
+    Secondary (ties only): the fewest edges, i.e. the most subclasses, found among the
+    optimal solutions on the certified graph (lexicographic, never changes the objective).
 
     Returns subclass labels for (rows, cols) local units (-1 = unmatched).
     """
     nr, nc = len(o.rows), len(o.cols)
     if K0 is None:
-        # On a line few candidate edges are needed; the certificate below adds any missing ones.
         K0 = 2 if o.kind == "1d" else 12
     mr, ar = _nearest_allowed(o, of_rows=True)
     mc, ac = _nearest_allowed(o, of_rows=False)
-    # units with no allowed partner are dropped (as optmatch's is_matchable)
-    okr = np.isfinite(mr)
+    okr = np.isfinite(mr)    # units with no allowed partner are dropped (optmatch)
     okc = np.isfinite(mc)
-    # tiny per-edge penalty -> prefer fewer edges on ties (optmatch adds 0.5 resolution units)
-    scale = np.nanmax(np.r_[mr[okr], mc[okc], 0.0])
-    delta = max(scale, 1.0) * 1e-12
-    mr2 = np.where(okr, mr + delta, 0.0)
-    mc2 = np.where(okc, mc + delta, 0.0)
-    K = K0
-    er, ec = _knn(o, K)
-    er2, ec2 = _knn(o, K, from_rows=False)
+    mr2 = np.where(okr, mr, 0.0)
+    mc2 = np.where(okc, mc, 0.0)
+    er, ec = _knn(o, K0)
+    er2, ec2 = _knn(o, K0, from_rows=False)
     er, ec = _union_edges(er, ec, er2, ec2, nc)
-    for _ in range(max_iter):
-        d = o.dist(er, ec) + delta
+    status, msg, rounds = None, "", 0
+    while True:
+        rounds += 1
+        d = o.dist(er, ec)
         red = d - mr2[er] - mc2[ec]
-        rr, cc, cost = er, ec, red
-        # dummy column per row (cost 0)
-        rr = np.r_[rr, np.arange(nr)]
-        cc = np.r_[cc, nc + np.arange(nr)]
-        cost = np.r_[cost, np.zeros(nr)]
+        rr = np.r_[er, np.arange(nr)]
+        cc = np.r_[ec, nc + np.arange(nr)]
+        cost = np.r_[red, np.zeros(nr)]
         col4row, row4col, u, v, failed = solve_assignment(nr, nc + nr, rr, cc, cost)
+        tol = _tol(np.r_[d, mr2, mc2])
         if o.kind == "dense":
+            status = "optimal (dense)"
             break
-        a = mr2 + u
-        b = mc2 + v[:nc]
-        a_ = np.where(okr, a, -np.inf)
-        b_ = np.where(okc, b, -np.inf)
-        vr, vc = _violations(o, -a_ + delta, -b_, row_rad=np.maximum(2 * a_, 0),
-                             col_rad=np.maximum(2 * b_, 0))
+        a_ = np.where(okr, mr2 + u, -np.inf)
+        b_ = np.where(okc, mc2 + v[:nc], -np.inf)
+        # missing edge (r, c) violates when d - a_r - b_c < -tol; then d < 2 max(a_r, b_c)
+        vr, vc = _violations(o, -a_, -b_, row_rad=np.maximum(2 * a_, 0),
+                             col_rad=np.maximum(2 * b_, 0), tol=tol)
         if not len(vr):
+            status = "optimal"
             break
         er, ec, grew = _grow(er, ec, vr, vc, nc)
         if not grew:
+            status, msg = "not certified", "violating edges already in the graph (numerical)"
             break
+        if rounds >= max_iter:
+            status, msg = "not certified", f"round limit {max_iter} reached"
+            break
+    rcs = cost - u[rr] - v[cc]
+    min_rc = float(rcs.min()) if rcs.size else np.nan
+    gap = float(cost[col4row[rr] == cc].sum() - (u.sum() + v.sum()))
+    m1 = col4row < nc
+    obj1 = _cover_cost(o, np.nonzero(m1)[0], col4row[m1], nr, nc, okr, okc, mr, mc)
+    # secondary criterion: most matched pairs among the optimal solutions on the graph
+    c2 = _tight_max_matching(nr, nc, er, ec, red, u, v, tol)
+    secondary = "fewest edges"
+    if c2 is not None:
+        m2 = c2 < nc
+        obj2 = _cover_cost(o, np.nonzero(m2)[0], c2[m2], nr, nc, okr, okc, mr, mc)
+        if obj2 <= obj1 + (nr + nc) * tol:
+            col4row = c2
+        else:
+            secondary = "skipped (objective check failed)"
+    else:
+        secondary = "skipped (no tight solution)"
     # build cover: matched edges + cheapest edge for every uncovered unit
-    edges_r, edges_c = [], []
     matched = col4row < nc
     mr_idx = np.nonzero(matched)[0]
-    edges_r.append(mr_idx)
-    edges_c.append(col4row[mr_idx])
     cov_r = np.zeros(nr, bool)
     cov_c = np.zeros(nc, bool)
     cov_r[mr_idx] = True
     cov_c[col4row[mr_idx]] = True
     ur = np.nonzero(~cov_r & okr)[0]
-    edges_r.append(ur)
-    edges_c.append(ar[ur])
     uc = np.nonzero(~cov_c & okc)[0]
-    edges_r.append(ac[uc])
-    edges_c.append(uc)
-    E_r = np.concatenate(edges_r)
-    E_c = np.concatenate(edges_c)
+    E_r = np.concatenate([mr_idx, ur, ac[uc]])
+    E_c = np.concatenate([col4row[mr_idx], ar[ur], uc])
     E_r, E_c = _star_prune(o, nr, nc, E_r, E_c)
+    obj = float(o.dist(E_r, E_c).sum()) if len(E_r) else 0.0
+    record(problem=problem, status=status, algorithm="edge cover via sparse assignment",
+           n_rows=nr, n_cols=nc, objective=obj, primary_objective=obj1, rounds=rounds,
+           graph_edges=len(er), cover_edges=len(E_r), min_reduced_cost=min_rc,
+           duality_gap=gap, tolerance=tol, tie_break=secondary, message=msg)
     return _components(nr, nc, E_r, E_c)
 
 
@@ -624,8 +721,9 @@ def _star_prune_kernel(E_r, E_c, d, nr, nc):
 
 
 def _star_prune(o, nr, nc, E_r, E_c):
-    """Drop edges whose two endpoints both have other partners (never raises cost);
-    leaves a star forest = valid full-matching subclasses."""
+    """Drop edges whose two endpoints both have other partners. Distances are nonnegative,
+    so the cost never rises and the edge set stays a cover; the result is a star forest,
+    i.e. valid full-matching subclasses."""
     E_r = np.asarray(E_r, np.int64)
     E_c = np.asarray(E_c, np.int64)
     if not len(E_r):
@@ -645,16 +743,26 @@ def _components(nr, nc, E_r, E_c):
     return lab[:nr], lab[nr:]
 
 
-def full_match_flow(o: Oracle, min_controls, max_controls, omit_fraction=None, K0=12,
-                    max_iter=30):
-    """optmatch's solve_reg_fm_prob()/fmatch() network (Hansen & Klopfer 2006), solved
-    with HiGHS on a sparse certified graph. min/max are controls per treated (> 0)."""
+def _flow_lp(cost, Aeq, b, lo, hi):
     from scipy.optimize import linprog
+    return linprog(cost, A_eq=Aeq, b_eq=b, bounds=np.c_[lo, hi], method="highs-ds")
+
+
+def full_match_flow(o: Oracle, min_controls, max_controls, omit_fraction=None, K0=12,
+                    max_iter=MAX_ROUNDS, problem="constrained full matching"):
+    """optmatch's solve_reg_fm_prob()/fmatch() network (Hansen & Klopfer 2006), solved
+    with HiGHS on a sparse certified graph. min/max are controls per treated (> 0).
+
+    Primary objective: total distance of the treated-control arcs. Secondary (ties only):
+    the fewest treated-control arcs, found by a second LP that fixes every arc with nonzero
+    reduced cost at its bound (complementary slackness), so the primary optimum is kept."""
     nr0, nc0 = len(o.rows), len(o.cols)
     mr, _ = _nearest_allowed(o, of_rows=True)
     mc, _ = _nearest_allowed(o, of_rows=False)
     okr, okc = np.isfinite(mr), np.isfinite(mc)
     if not okr.any() or not okc.any():
+        record(problem=problem, status="infeasible", algorithm="min-cost flow (HiGHS)",
+               n_rows=nr0, n_cols=nc0, message="no allowed pairs")
         return -np.ones(nr0, np.int64), -np.ones(nc0, np.int64)
     rmap = np.nonzero(okr)[0]
     cmap = np.nonzero(okc)[0]
@@ -677,77 +785,131 @@ def full_match_flow(o: Oracle, min_controls, max_controls, omit_fraction=None, K
         mxr = 1
     n_mc = int(round(nc * f))
     if (mxr > 1 and nt / mxr > n_mc) or (mxr == 1 and nt * mnc > n_mc) or (nt * mxc < n_mc):
+        record(problem=problem, status="infeasible", algorithm="min-cost flow (HiGHS)",
+               n_rows=nr0, n_cols=nc0, message="ratio constraints cannot be met")
         return -np.ones(nr0, np.int64), -np.ones(nc0, np.int64)
+    out_r = -np.ones(nr0, np.int64)
+    out_c = -np.ones(nc0, np.int64)
     if mxr == 1 and nc * (nt * mxc + nc - n_mc) <= 30_000_000:
         # each control joins at most one treated unit: a transportation problem, solved
-        # exactly as an assignment of controls to treated "slots" (dense, small problems)
+        # exactly as a dense assignment of controls to treated "slots"
         lr, lc = _slot_assignment(o2, nt, nc, mnc, mxc, n_mc)
-        out_r = -np.ones(nr0, np.int64)
-        out_c = -np.ones(nc0, np.int64)
+        used = lc >= 0
+        obj = float(o2.dist(lc[used], np.nonzero(used)[0]).sum()) if used.any() else 0.0
+        record(problem=problem, status="optimal (dense)", algorithm="dense slot assignment",
+               n_rows=nr0, n_cols=nc0, objective=obj, message="")
         out_r[rmap] = lr
         out_c[cmap] = lc
         return out_r, out_c
-    scale = max(np.nanmax(np.r_[mr[okr], mc[okc]]), 1.0)
-    delta = scale * 1e-9
     K = K0
     er, ec = _knn(o2, K)
     er2, ec2 = _knn(o2, K, from_rows=False)
     er, ec = _union_edges(er, ec, er2, ec2, nc)
     End, Sink = nt + nc, nt + nc + 1
     nnodes = nt + nc + 2
-    for it in range(max_iter):
+    status, msg, rounds = None, "", 0
+    # HiGHS uses absolute tolerances, so costs are divided by a fixed scale (the largest
+    # initial candidate distance); this makes the solve invariant to rescaling the distances
+    d0 = o2.dist(er, ec)
+    d0 = d0[np.isfinite(d0)]
+    s = float(d0.max()) if d0.size and d0.max() > 0 else 1.0
+    tol = 1e-7                                     # in scaled units (HiGHS dual tolerance)
+    while True:
+        rounds += 1
         ne = len(er)
         src = np.r_[er, np.arange(nt), nt + np.arange(nc), nt + np.arange(nc)]
         dst = np.r_[nt + ec, np.full(nt, End), np.full(nc, End), np.full(nc, Sink)]
         cap = np.r_[np.ones(ne), np.full(nt, mxc - mnc), np.full(nc, mxr - 1), np.ones(nc)].astype(float)
-        cost = np.r_[o2.dist(er, ec) + delta, np.zeros(nt + 2 * nc)]
+        d_e = o2.dist(er, ec)
+        cost = np.r_[d_e / s, np.zeros(nt + 2 * nc)]
         na = len(src)
         Aeq = sparse.csr_matrix((np.r_[np.ones(na), -np.ones(na)],
                                  (np.r_[src, dst], np.r_[np.arange(na), np.arange(na)])),
                                 shape=(nnodes, na))
         b = np.r_[np.full(nt, mxc), np.zeros(nc), -(mxc * nt - n_mc), -n_mc].astype(float)
-        res = linprog(cost, A_eq=Aeq, b_eq=b, bounds=np.c_[np.zeros(na), cap],
-                      method="highs-ds")
+        res = _flow_lp(cost, Aeq, b, np.zeros(na), cap)
         if res.status == 2:  # infeasible on sparse graph -> densify
             if K >= nc:
-                return -np.ones(nr0, np.int64), -np.ones(nc0, np.int64)
+                record(problem=problem, status="infeasible", algorithm="min-cost flow (HiGHS)",
+                       n_rows=nr0, n_cols=nc0, rounds=rounds, message=res.message)
+                return out_r, out_c
             K = min(nc, K * 4)
             er2, ec2 = _knn(o2, K)
             er, ec = _union_edges(er, ec, er2, ec2, nc)
             continue
         if res.status != 0:
             raise RuntimeError(f"min-cost flow failed: {res.message}")
-        x = np.round(res.x).astype(int)
-        y = res.eqlin.marginals
-        # reduced cost of arc a->b: cost - (y[a] - y[b]) (HiGHS marginal convention)
-        rc_used = cost[:ne] - (y[er] - y[nt + ec])
-        if np.abs(rc_used[(x[:ne] > 0) & (x[:ne] < 1)]).max(initial=0) > 1e-6:
+        x = np.round(res.x)
+        y = np.asarray(res.eqlin.marginals, float)
+        # reduced cost of arc a->b is cost - (y[a] - y[b]) with y = d(objective)/d(b_eq);
+        # pick the sign that satisfies complementary slackness on the solved graph
+        rcp = cost - (y[src] - y[dst])
+        rcm = cost + (y[src] - y[dst])
+        def _cs_err(rc):
+            e1 = np.maximum(-rc[x < cap - 0.5], 0)    # arcs below capacity need rc >= 0
+            e2 = np.maximum(rc[x > 0.5], 0)            # arcs carrying flow need rc <= 0
+            return max(e1.max(initial=0), e2.max(initial=0))
+        if _cs_err(rcm) < _cs_err(rcp):
             y = -y
+            rcp = rcm
+        cs_err = _cs_err(rcp)
         if o2.kind == "dense":
+            status = "optimal (dense)"
             break
-        # violation for missing arc r->c: d + delta - y_r + y_c < 0
+        # missing arc r->c (capacity 1, flow 0) violates when d - y_r + y_c < -tol
         yr, yc = y[:nt], y[nt:nt + nc]
         Y = np.median(yr)
         a = yr - Y
         bb = Y - yc
-        vr, vc = _violations(o2, -a + delta, -bb, row_rad=np.maximum(2 * a, 0),
-                             col_rad=np.maximum(2 * bb, 0), tol=1e-7)
+        vr, vc = _violations(o2, -s * a, -s * bb, row_rad=np.maximum(2 * s * a, 0),
+                             col_rad=np.maximum(2 * s * bb, 0), tol=s * tol)
+        if len(vr):
+            # arcs already in the graph may carry flow at capacity (rc <= 0 is optimal there)
+            ingraph = np.isin(vr * nc + vc, er * nc + ec)
+            vr, vc = vr[~ingraph], vc[~ingraph]
         if not len(vr):
+            status = "optimal" if cs_err <= 10 * tol else "not certified"
+            if status != "optimal":
+                msg = f"complementary slackness error {cs_err:.3g}"
             break
         er, ec, grew = _grow(er, ec, vr, vc, nc)
         if not grew:
+            status, msg = "not certified", "violating arcs already in the graph (numerical)"
             break
-    used = x[:ne] > 0
+        if rounds >= max_iter:
+            status, msg = "not certified", f"round limit {max_iter} reached"
+            break
+    obj1 = float(cost @ x) * s
+    # secondary: fewest treated-control arcs among the optimal flows
+    lo = np.zeros(na)
+    hi = cap.copy()
+    fix_up = rcp < -tol
+    fix_lo = rcp > tol
+    lo[fix_up] = cap[fix_up]
+    hi[fix_lo] = 0.0
+    c2 = np.r_[np.ones(ne), np.zeros(na - ne)]
+    tie = "fewest arcs"
+    res2 = _flow_lp(c2, Aeq, b, lo, hi)
+    if res2.status == 0:
+        x2 = np.round(res2.x)
+        if (np.abs(Aeq @ x2 - b).max() < 0.5 and float(cost @ x2) * s <= obj1 + ne * tol * s):
+            x = x2
+        else:
+            tie = "skipped (check failed)"
+    else:
+        tie = "skipped (LP status %d)" % res2.status
+    used = x[:ne] > 0.5
     E_r, E_c = er[used], ec[used]
     if mxr > 1:
         E_r, E_c = _star_prune(o2, nt, nc, E_r, E_c)
+    obj = float(o2.dist(E_r, E_c).sum()) if len(E_r) else 0.0
+    record(problem=problem, status=status, algorithm="min-cost flow (HiGHS)", n_rows=nr0,
+           n_cols=nc0, objective=obj, primary_objective=obj1, rounds=rounds, graph_edges=ne,
+           complementary_slackness_error=cs_err, tolerance=tol * s, tie_break=tie, message=msg)
     lr, lc = _components(nt, nc, E_r, E_c)
-    out_r = -np.ones(nr0, np.int64)
-    out_c = -np.ones(nc0, np.int64)
     out_r[rmap] = lr
     out_c[cmap] = lc
     return out_r, out_c
-
 
 def _slot_assignment(o, nt, nc, mnc, mxc, n_mc):
     """Controls to treated units, each treated unit taking between mnc and mxc controls and

@@ -180,8 +180,6 @@ def matchit2cardinality(ctx):
     tols = kw.get("tols", 0.05)
     std_tols = kw.get("std_tols", True)
     time = kw.get("time", 120)
-    if kw.get("solver", "highs") not in ("highs",):
-        warnings.warn("only the HiGHS solver is available; using 'highs'", UserWarning)
     X = D.covs_matrix(ctx.covs).values.astype(float)
     k = X.shape[1]
     tols = np.broadcast_to(np.asarray(tols, float), (k,)).copy() if np.ndim(tols) == 0 or len(np.atleast_1d(tols)) == k \

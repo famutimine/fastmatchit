@@ -73,3 +73,57 @@ def test_errors(d):
         m.estimate_effect("not_a_column")
     with pytest.raises(ValueError):
         m.estimate_effect("re78", vcov="HC9")
+
+
+# ---------------------------------------------------------------- inference guards
+
+def test_single_cluster_is_rejected():
+    import fastmatchit as fm
+    l = fm.load_lalonde()
+    l["only"] = 1
+    m = fm.matchit("treat ~ age + educ + race + married + nodegree + re74 + re75", data=l)
+    with pytest.raises(ValueError, match="at least two clusters"):
+        m.estimate_effect("re78", vcov="cluster", cluster="only")
+
+
+def test_few_clusters_warn_and_are_reported():
+    import fastmatchit as fm
+    l = fm.load_lalonde()
+    l["g"] = np.arange(len(l)) % 5
+    m = fm.matchit("treat ~ age + educ + race + married + nodegree + re74 + re75", data=l)
+    with pytest.warns(UserWarning, match="few clusters"):
+        e = m.estimate_effect("re78", vcov="cluster", cluster="g")
+    assert e.n_clusters == {"g": 5}
+    assert np.isfinite(e.std_error)
+
+
+def test_negative_contrast_variance_gives_no_inference(monkeypatch):
+    import fastmatchit as fm
+    from fastmatchit import _effect
+    l = fm.load_lalonde()
+    m = fm.matchit("treat ~ age + educ", data=l)
+    monkeypatch.setattr(_effect, "_vcov", lambda X, *a, **k: -np.eye(X.shape[1]))
+    with pytest.warns(UserWarning, match="negative"):
+        e = m.estimate_effect("re78")
+    assert np.isnan(e.std_error) and np.isnan(e.conf_low) and np.isnan(e.p_value)
+
+
+def test_no_residual_degrees_of_freedom():
+    import fastmatchit as fm
+    d = pd.DataFrame(dict(t=[1, 0, 1, 0], x=[0.1, 0.2, 0.3, 0.5], y=[1., 2., 3., 4.]))
+    m = fm.matchit("t ~ x", data=d, distance=d.x.to_numpy())
+    with pytest.raises(ValueError, match="degrees of freedom"):
+        m.estimate_effect("y", vcov="HC1")
+
+
+def test_contrast_vector_is_target_mean_of_design_difference():
+    import fastmatchit as fm
+    l = fm.load_lalonde()
+    m = fm.matchit("treat ~ age + educ", data=l, method="full")
+    e = m.estimate_effect("re78")
+    md = m.match_data()
+    tr = md[md.treat == 1]
+    wt = tr.weights / tr.weights.sum()
+    assert e.contrast["treat"] == 1.0
+    assert e.contrast["treat:age"] == pytest.approx((wt * tr.age).sum())
+    assert e.contrast["age"] == 0.0

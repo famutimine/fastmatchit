@@ -1,6 +1,7 @@
 """Propensity score / distance estimation (MatchIt's `distance=` options)."""
 from __future__ import annotations
 
+from ._threads import get_num_threads as _get_threads
 import warnings
 import numpy as np
 import pandas as pd
@@ -70,6 +71,21 @@ def estimate_ps(kind, link, formula_rhs, data, treat, s_weights=None, estimand="
 
 # ---------------------------------------------------------------- GLM
 
+def _glm_warnings(res):
+    """The warnings R's glm.fit gives, so problems in the score model are visible."""
+    if not res.converged:
+        warnings.warn("glm: algorithm did not converge", RuntimeWarning, stacklevel=4)
+    eps = 10 * np.finfo(float).eps
+    mu = np.asarray(res.fitted_values)
+    if (mu > 1 - eps).any() or (mu < eps).any():
+        warnings.warn("glm: fitted probabilities numerically 0 or 1 occurred (possible "
+                      "separation)", RuntimeWarning, stacklevel=4)
+    if getattr(res, "ill_conditioned", False):
+        warnings.warn("glm: the design is ill conditioned or rank deficient; an orthogonal "
+                      "(SVD/QR) solver was used and aliased terms are not identified",
+                      RuntimeWarning, stacklevel=4)
+
+
 def _ps_glm(formula_rhs, data, treat, s_weights, link, linear, options, **_):
     des = D.simple_design(formula_rhs, data, intercept=True)
     if des is not None and des.n * des.ncol > 125_000_000:   # design over ~1 GB
@@ -78,8 +94,7 @@ def _ps_glm(formula_rhs, data, treat, s_weights, link, linear, options, **_):
                                    maxit=options.get("maxit", 25),
                                    epsilon=options.get("epsilon", 1e-8))
         res.columns = [D._clean_name(c) for c in res.columns]
-        if not res.converged:
-            warnings.warn("glm: algorithm did not converge", RuntimeWarning)
+        _glm_warnings(res)
         d = res.linear_predictors if linear else res.fitted_values
         return np.asarray(d, float), res
     X, cols = D.model_matrix_array(formula_rhs, data, full_rank=True, intercept=True)
@@ -87,8 +102,7 @@ def _ps_glm(formula_rhs, data, treat, s_weights, link, linear, options, **_):
                        maxit=options.get("maxit", 25), epsilon=options.get("epsilon", 1e-8),
                        columns=cols, overwrite_x=True)
     del X
-    if not res.converged:
-        warnings.warn("glm: algorithm did not converge", RuntimeWarning)
+    _glm_warnings(res)
     d = res.linear_predictors if linear else res.fitted_values
     return np.asarray(d, float), res
 
@@ -346,7 +360,7 @@ def _ps_rf(formula_rhs, data, treat, s_weights, options, **_):
     m = RandomForestClassifier(n_estimators=ntree,
                                max_features=("sqrt" if mtry is None else int(mtry)),
                                min_samples_leaf=nodesize, oob_score=True, bootstrap=True,
-                               n_jobs=options.pop("n_jobs", -1),
+                               n_jobs=options.pop("n_jobs", None) or _get_threads(),
                                random_state=options.pop("seed", 0))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
