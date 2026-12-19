@@ -10,16 +10,19 @@ Everything needed to repeat the comparison is in the `benchmark` folder of the
    logistic treatment assignment. The SHA-256 checksum of every CSV is written to
    `results/environment.json`, so anyone can confirm they used byte-identical data.
 2. For each size and method (listed in `benchmark/methods.json`), the same formula and options are
-   run in R MatchIt (`bench_r.R`) and fastmatchit (`bench_py.py`), each in its own process with a
-   time limit (default 900 seconds).
-3. Timing covers one `matchit()` call including propensity score estimation (the `summary` row times
-   `summary()` alone). Data loading is excluded. fastmatchit times are the median of 3 runs after a
-   warm-up that compiles the Numba kernels; R times are the median of 3 runs up to 100,000 units
-   (`--r-repeats 3`) and a single run above. `--threads 1` limits BLAS, OpenMP and Numba to one
-   thread in every run, as R's reference BLAS uses one thread; without it, fastmatchit uses all
-   cores for its linear algebra and for matching with replacement.
-   `cold_start.py` measures the start-up cost that the warm-up leaves out: `import fastmatchit`
-   and the first `matchit()` call, with and without the Numba cache on disk.
+   run in R MatchIt (`bench_r.R`) and fastmatchit (`bench_py.py`) with the same protocol: each
+   repetition is a fresh process that loads the package (timed separately), reads the data (not
+   timed), makes one timed **first call** and then two timed **steady-state** calls (`--steady`).
+   Calls under 0.1 s are timed in batches (until 0.5 s, at most 50 calls). Three processes per
+   cell and package (`--repeats`; R: one above `--r-repeat-max-n`, first call only). The order of
+   methods and of the two packages is randomized (`--seed`). Wall and CPU time are recorded.
+3. Each process has a time limit (`--timeout`, 1,800 s in the paper). A process that reaches it
+   is recorded as censored, with the time its call had run (the worker writes the start time of
+   each call to `<out>.progress`); its error output is kept in `raw/*.stderr.txt`.
+   `--threads 1` sets `FASTMATCHIT_NUM_THREADS`, `NUMBA_NUM_THREADS`, `OMP_NUM_THREADS` and the
+   BLAS thread variables to 1 in every run, as R's reference BLAS uses one thread.
+   `cold_start.py` measures `import fastmatchit` and the first call with and without the Numba
+   cache on disk.
 4. Agreement between the two libraries is checked on every run:
    * methods that should match exactly (nearest neighbor variants, quick, subclass, cem, summary):
      the matching weights are compared unit by unit;
@@ -55,17 +58,26 @@ macOS or Linux:
     Rscript benchmark/install_r_packages.R
     .venv/bin/python benchmark/run_benchmark.py
 
-Options: `--sizes 1000 10000`, `--methods nearest optimal`, `--timeout 600`, `--repeats 5`, `--skip-r`,
-`--threads 1`, `--results <folder>`, `--r-repeats 3`, `--reuse-r-from <folder>` with `--reuse-r-above <n>`.
+Options: `--sizes 1000 10000`, `--methods nearest optimal`, `--timeout 1800`, `--repeats 3`,
+`--steady 2`, `--skip-r`, `--threads 1`, `--results <folder>`, `--reuse-r-from <folder>` with
+`--reuse-r-above <n>`, `--seed`. `python benchmark/run_benchmark.py --recompute <folder>`
+recomputes the agreement column from the raw files.
 
-The paper reports three runs of this step. For the first, the R runs above 100,000 units (one
-run each) were taken from an earlier run of the same step with
-`--reuse-r-from results --reuse-r-above 100000`; from scratch, the first command below runs them
-too:
+The paper reports these runs (the R cells above 100,000 units, one call each, were reused from an
+earlier run with the same R and data; from scratch, omit `--reuse-r-from` to run them):
 
-    .venv/bin/python benchmark/run_benchmark.py --threads 1 --results results_1thread --r-repeats 3
-    .venv/bin/python benchmark/run_benchmark.py --results results_mt --reuse-r-from results_1thread --reuse-r-above 0 --skip-r
+    .venv/bin/python benchmark/run_benchmark.py --threads 1 --results results_rev_1thread --timeout 1800 --reuse-r-from results_1thread --reuse-r-above 100000
+    .venv/bin/python benchmark/run_benchmark.py --results results_rev_mt --skip-r --reuse-r-from results_rev_1thread --reuse-r-above 0
     .venv/bin/python benchmark/cold_start.py
+    .venv/bin/python benchmark/regimes.py results_regimes --sizes 100000 1000000 --threads 1
+
+The R cells for Mahalanobis matching within 200 blocks at 500,000 and 1,000,000 units failed in
+the first run because of an output bug in `bench_r.R` (since fixed) and were run again with
+
+    .venv/bin/python benchmark/run_benchmark.py --threads 1 --sizes 500000 1000000 --methods nearest_mahal_exact_blk --results results_rev_patch --timeout 3600
+
+Their R columns were merged into `results_paper/main_1thread` (marked "follow-up run"); the
+Python columns of those rows are from the main run.
 
 ## Step 2: large-scale test and R cells without the time limit
 

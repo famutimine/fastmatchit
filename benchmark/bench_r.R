@@ -40,8 +40,9 @@ m <- f$m
 st <- c(); stc <- c(); stb <- c()
 for (i in seq_len(steady)) { r <- timed(); m <- r$m; st <- c(st, r$wall); stc <- c(stc, r$cpu); stb <- c(stb, r$b) }
 if (do_summary) m <- m0
-out <- list(first_seconds = f$wall, first_cpu = f$cpu, steady_seconds = I(st), steady_cpu = I(stc),
-            steady_batch = I(stb), import_seconds = import_seconds,
+nz <- function(v) I(if (is.null(v)) numeric(0) else v)   # empty vectors stay JSON arrays
+out <- list(first_seconds = f$wall, first_cpu = f$cpu, steady_seconds = nz(st), steady_cpu = nz(stc),
+            steady_batch = nz(stb), import_seconds = import_seconds,
             n_matched = sum(m$weights > 0), weights = unname(m$weights), pid = Sys.getpid())
 if (!is.null(m$subclass)) out$subclass <- as.integer(m$subclass)
 if (!is.null(m$distance)) out$distance <- unname(m$distance)

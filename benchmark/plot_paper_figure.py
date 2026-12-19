@@ -16,8 +16,8 @@ C_PY, C_R = "#D55E00", "#0072B2"          # Okabe-Ito vermillion and blue
 LABELS = {
     "nearest": "Nearest neighbor", "nearest_caliper": "Nearest, caliper 0.1",
     "nearest_ratio2": "Nearest, 2:1", "nearest_replace": "Nearest, with replacement",
-    "nearest_exact": "Nearest within factor levels", "nearest_mahal": "Nearest, Mahalanobis",
-    "nearest_mahal_exact_blk": "Nearest, Mahalanobis, 200 blocks",
+    "nearest_exact": "Nearest within factor", "nearest_mahal": "Nearest, Mahalanobis",
+    "nearest_mahal_exact_blk": "Mahalanobis, 200 blocks",
     "optimal": "Optimal pair", "optimal_exact_blk": "Optimal pair, 200 blocks",
     "full": "Full", "full_exact_blk": "Full, 200 blocks", "full_caliper": "Full, caliper 0.05",
     "quick": "Generalized full (quick)", "subclass": "Subclassification",
@@ -73,7 +73,9 @@ def draw(base, out_pdf, ncol=4, width=6.3, row_height=1.45):
             if rerun is not None:
                 fail = fail[~fail.n.isin(rerun[rerun.method == k].n)]
             for _, row in fail.iterrows():
-                why = "out of memory" if "memory" in str(row.r_status) else "not done in 30 min"
+                st = str(row.r_status)
+                why = ("out of memory" if "memory" in st else
+                       "not done in 30 min" if "timeout" in st else "failed")
                 notes.append(f"R {why} at {_short(row.n)}")
             if notes:
                 ax.text(0.03, 0.97, "\n".join(notes), transform=ax.transAxes, va="top",

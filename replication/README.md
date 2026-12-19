@@ -1,61 +1,92 @@
 # Replication materials
 
-For the paper "fastmatchit: Fast and Scalable Matching for Causal Inference in Python".
+For the paper "fastmatchit: Fast and Scalable Matching for Causal Inference in Python"
+(fastmatchit 0.1.6).
 
 ## Contents
 
 | Path | What it is |
 |---|---|
-| `replication/replication.py` | Reproduces Section 4, Table 2 and, with R installed, Table 3 and Figure 3 up to 100,000 units |
-| `tests/` | The validation suite, with the stored R reference results (`tests/fixtures/`) |
-| `benchmark/` | The full benchmark: scripts, instructions (`REPRODUCE.md`) and launchers |
-| `benchmark/results_paper/` | The results reported in the paper, as produced by the benchmark scripts |
-| `benchmark/plot_paper_figure.py` | Draws Figure 3 from `benchmark/results_paper/` |
+| `replication/replication.py` | Reproduces Section 4, Tables 2 and 3, the solver and effect checks, and Table 4 and Figure 3 up to 100,000 units; `--tables-only` rebuilds all tables and Figure 3 from the stored results |
+| `replication/requirements-replication.txt` | The pinned reference environment (Python 3.12.9) |
+| `tests/` | The test suite, with the stored R reference results (`tests/fixtures/`) and the scripts that build them (`tests/validation/make_reference.py`, `tests/effect_reference.R`) |
+| `tests/validation/ledger.py` | The case ledger of the comparison with R (Table 2) |
+| `tests/validation/stochastic.py` | Genetic and cardinality matching over seeds and tolerances (Table 3) |
+| `benchmark/` | The full benchmark: scripts, instructions (`REPRODUCE.md`) and Windows launchers |
+| `benchmark/results_paper/` | Every result reported in the paper, with raw statuses, data checksums and the environment of each run |
+| `docs/` | Usage guide, reference manual (`API.md`) and provenance of translated code and data (`PROVENANCE.md`) |
 
-## Software
+## Short route (about 15 minutes, no R needed for most checks)
 
-Python 3.10 or later with `pip install fastmatchit==0.1.5` (or `pip install -e .` from this
-folder). For the comparison with R: R 4.6.1 with MatchIt 4.8.2 and optmatch 0.10.8
-(`Rscript benchmark/install_r_packages.R`). The paper used R as distributed by CRAN, with its
-reference BLAS; exact ties can be broken differently with other BLAS libraries
-(see `tests/validation/README.md`).
+From the folder that contains these files:
 
-## Running
+    python -m venv .venv
+    .venv/bin/pip install -r replication/requirements-replication.txt     # Windows: .venv\Scripts\pip
+    .venv/bin/python replication/replication.py --quick
 
-From the folder that contains this repository's files:
+This runs Section 4 (exactly reproduced), the 250 comparisons with the stored R results
+(Table 2), the solver, tie, thread, GLM and effect tests, and the speed comparison at 1,000 and
+10,000 units (with R if `Rscript` is found, otherwise fastmatchit only), and writes everything
+to `replication/output/`. The script stops with a nonzero exit code and a list of failures if
+any check fails; there are no expected failures.
 
-    pip install -e .
-    python replication/replication.py            # about one hour on a 6-core desktop
-    python replication/replication.py --quick    # smaller sizes, about ten minutes
+## Complete route
 
-Outputs are written to `replication/output/`:
+    .venv/bin/python replication/replication.py              # about 1.5 hours with R
+    .venv/bin/python replication/replication.py --run-r      # also rebuild the R references
 
-| Paper | File |
+R 4.6.1 with MatchIt 4.8.2, optmatch 0.10.8, quickmatch 0.2.3, scclust 0.2.5, Matching
+4.10-15, rgenoud, highs, sandwich 3.1-3, marginaleffects 1.0.0 and jsonlite:
+`Rscript benchmark/install_r_packages.R`, then check the installed versions with
+`Rscript -e "packageVersion('MatchIt')"` (CRAN may install newer versions; the stored
+references record the versions that produced them). The paper used R as distributed by CRAN,
+with its reference BLAS; exact floating-point ties can be broken differently with other
+builds (see `tests/validation/README.md`).
+
+The R effect references (Section 5.2) are rebuilt with
+
+    python tests/effect_export.py out/effect_inputs
+    Rscript tests/effect_reference.R out/effect_inputs tests/fixtures/effect_reference.json
+
+and genetic and cardinality matching (Table 3) with
+`python tests/validation/stochastic.py out/stochastic path/to/Rscript`.
+
+## Outputs
+
+| Paper | File in `replication/output/` |
 |---|---|
 | Section 4 (code output) | `section4_output.txt` |
-| Figure 1 | `figure1_love_plot.pdf` |
-| Figure 2 | `figure2_density.pdf` |
-| Table 2 | `table2_validation_summary.csv` (details in `table2_validation.csv`) |
-| Table 3 and Figure 3, up to 100,000 units | `table3_figure3_results.md`, `table3_figure3_speed.pdf` |
-| Table 3, fastmatchit at 1,000,000 units | `table3_fastmatchit_one_million.csv` |
+| Figures 1 and 2 | `figure1_love_plot.pdf`, `figure2_density.pdf` |
+| Table 2 | `table2/validation_summary.csv`, case ledger `table2/validation_ledger.csv` |
+| Table 3 | `table3/stochastic_python.csv` (and `stochastic_r.csv` with `--run-r`) |
+| Solver, tie, thread, GLM and effect checks | `part3_pytest_log.txt` |
+| Table 4 and Figure 3, up to 100,000 units | `table4/results.md`, `table4/results.csv` |
+| fastmatchit at the largest size | `table4_fastmatchit_n1000000.csv` (`n100000` with `--quick`) |
+| All tables from stored results (`--tables-only`) | `table2_*.csv` to `table7_pylibs.csv`, `figure3_speed.pdf` |
 
-Section 4 and Table 2 are reproduced exactly. Times depend on the computer.
+Times depend on the computer.
 
 ## The full benchmark
 
-Table 3 at 500,000 and 1,000,000 units, the R runs with a three-hour limit, the start-up cost,
-Table 4 (22 million units) and Table 5 (other Python packages) take several hours, mostly
-waiting for R. `benchmark/REPRODUCE.md` gives the commands for Windows, macOS and Linux. The
-results reported in the paper are in `benchmark/results_paper/`:
+Table 4 at 500,000 and 1,000,000 units, the R runs with a three-hour limit, the start-up cost,
+Table 5 (22 million units), Table 6 (data regimes) and Table 7 (other Python packages) take
+several hours, mostly waiting for R. `benchmark/REPRODUCE.md` gives the commands. The results
+reported in the paper are in `benchmark/results_paper/`:
 
 | Paper | Folder |
 |---|---|
-| Table 3, Figure 3 (one thread) | `main_1thread/` |
-| Table 3, Figure 3 (12 threads) | `main_12threads/` |
-| R runs with a three-hour limit | `r_rerun/` |
-| Start-up cost (Section 6.2) | `cold_start/` |
-| Table 4 | `big/` |
-| Table 5 | `pylibs/` |
+| Table 4, Figure 3 (one thread) | `main_1thread/` |
+| Table 4 (all logical CPUs) | `main_mt/` |
+| R Mahalanobis runs with a three-hour limit | `r_rerun/` |
+| Start-up cost | `cold_start/` |
+| Table 5 (22 million units) | `big/` |
+| Table 6 (data regimes) | `regimes/` |
+| Table 7 (other Python packages) | `pylibs/` |
+| Table 2 (Windows and Linux ledgers) | `validation/` |
+| Table 3 | `stochastic/` |
+| Effect references | `effect/` |
 
-Each folder holds the results table (`.csv` and `.md`) and the software and hardware details
-(`environment.json`). `python benchmark/plot_paper_figure.py` redraws Figure 3 from them.
+Each folder holds the results table (`.csv`, and `.md` where produced), the software and
+hardware details (`environment.json`) and, for failed runs, the error output (`*.stderr.txt`).
+In `main_1thread/results.csv`, the column `r_source` marks the R cells reused from the earlier
+single-call run above 100,000 units. `python benchmark/plot_paper_figure.py` redraws Figure 3.

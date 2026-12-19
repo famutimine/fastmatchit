@@ -129,6 +129,10 @@ def main():
     for n in a.sizes:
         for regime in REGIMES:
             for key in METHODS:
+                # Mahalanobis matching on one thread takes minutes per call at 1,000,000 units
+                # (Table 4); the regimes study keeps it to 100,000 units
+                if key == "nearest_mahal" and n > 100_000:
+                    continue
                 f = out / "raw" / f"{regime}_{key}_{n}.json"
                 t0 = time.time()
                 try:
