@@ -7,7 +7,7 @@ authors:
 version: 0.1.5
 date-released: 2026-12-15
 doi: 10.5281/zenodo.25266452
-license: GPL-2.0-or-later
+license: GPL-3.0-or-later
 repository-code: "https://github.com/famutimine/fastmatchit"
 keywords: [matching, propensity score, causal inference, MatchIt]
 references:

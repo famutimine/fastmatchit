@@ -201,4 +201,4 @@ the results reported in the paper are in `benchmark/results_paper`.
 The [usage guide](https://github.com/famutimine/fastmatchit/blob/main/docs/USAGE.md) covers every method, option and plot, with
 the matching R code for each.
 
-License: GPL-2.0-or-later (same as MatchIt).
+License: GPL-3.0-or-later. Parts of the code are translated from R packages under GPL (>= 2), GPL (>= 3) and MIT licenses; see [docs/PROVENANCE.md](https://github.com/famutimine/fastmatchit/blob/main/docs/PROVENANCE.md).

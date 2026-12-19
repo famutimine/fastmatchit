@@ -1,9 +1,2 @@
-# Versions used for the published benchmark (fastmatchit's own dependencies are pinned here too)
-numpy==2.5.3
-scipy==1.18.1
-pandas>=2.2
-numba==0.68.1
-formulaic>=1.2
-scikit-learn>=1.6
-matplotlib>=3.9
-psutil>=6.0
+# Versions used for the published benchmark: the reference environment of the paper
+-r ../replication/requirements-replication.txt

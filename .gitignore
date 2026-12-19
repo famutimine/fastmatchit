@@ -17,3 +17,4 @@ benchmark/results_mt/
 benchmark/results_cold/
 benchmark/big/results_big*/
 benchmark/pylibs/results_pylibs/
+benchmark/data_v2/

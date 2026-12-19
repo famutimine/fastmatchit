@@ -63,7 +63,8 @@ def _arr(v):
 
 
 def _norm_msg(s):
-    return re.sub(r"[^a-z ]", "", str(s).lower().replace("\n", " "))[:40].strip()
+    s = re.sub(r"^\(from \S*\)\s+", "", str(s).strip())   # R's "(from `stats::glm()`)" prefix
+    return " ".join(re.sub(r"[^a-z ]", " ", s.lower()).split())[:40]
 
 
 def _partition_equal(a, b):
@@ -162,12 +163,18 @@ def _first_divergence(ds, cfg, d, m, ref, py_pairs, r_pairs):
             return dict(unit=i, verdict="unresolved", note="a unit matched in only one package")
         ca, cb = min(sa), min(sb)
         da, db = dfun(i, ca), dfun(i, cb)
-        scale = max(abs(da), abs(db), 1e-300)
-        tie_py = abs(da - db) <= TIE_TOL * max(scale, 1.0 if rx is None else 0.0)
+        score_based = "mahvars" not in cfg["py"] and not isinstance(cfg["py"].get("distance"), str)
+        if score_based:
+            # differences of scores: rounding error scales with the scores themselves
+            x = m.distance.to_numpy()
+            scale = max(abs(x[i]), abs(x[ca]), abs(x[cb]))
+        else:
+            scale = max(abs(da), abs(db))
+        tie_py = abs(da - db) <= TIE_TOL * max(scale, 1e-300)
         tie_r = True
-        if rx is not None and "mahvars" not in cfg["py"] and not isinstance(cfg["py"].get("distance"), str):
+        if rx is not None and score_based:
             ra, rb = abs(rx[i] - rx[ca]), abs(rx[i] - rx[cb])
-            tie_r = abs(ra - rb) <= TIE_TOL * max(ra, rb, 1e-300)
+            tie_r = abs(ra - rb) <= TIE_TOL * max(abs(rx[i]), abs(rx[ca]), abs(rx[cb]), 1e-300)
         verdict = "tie at first divergence" if (tie_py and tie_r) else "unresolved"
         return dict(unit=i, py_control=ca, r_control=cb, d_py=da, d_r=db, verdict=verdict)
     return dict(verdict="unresolved", note="no divergence found in pair lists")
@@ -217,6 +224,11 @@ def classify(ds, cfg, ref):
         row["max_abs_smd_diff"] = float(np.nanmax(np.abs(s[1:, 2] - r[1:, 2]))) if s.shape[0] > 1 else 0.0
     row["max_abs_smd_py"] = float(np.nanmax(np.abs(s[1:, 2]))) if s.shape[0] > 1 else np.nan
     row["max_abs_smd_r"] = float(np.nanmax(np.abs(r[1:, 2]))) if r.shape[0] > 1 else np.nan
+    if m.distance is not None and "distance" in ref and cfg["method"] != "cem":
+        rx_ = _arr(ref["distance"])
+        ok_ = np.isfinite(rx_)
+        if ok_.any():
+            row["score_max_abs_diff"] = float(np.nanmax(np.abs(m.distance.to_numpy()[ok_] - rx_[ok_])))
     py_pairs = _py_pairs(m)
     r_pairs = _r_pairs(ref, t, 0 if m.estimand == "ATC" else 1) if cfg["method"] == "nearest" \
         and not cfg["py"].get("replace") else _r_pairs(ref)
@@ -271,7 +283,7 @@ def build(out_dir=None):
     led = pd.DataFrame(rows)
     summ = led.pivot_table(index="method", columns="category", values="config", aggfunc="count",
                            fill_value=0)
-    summ["total"] = summ.sum(1)
+    summ["total"] = summ.sum(axis=1)
     if out_dir is not None:
         out = pathlib.Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)

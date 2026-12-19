@@ -171,6 +171,10 @@ def glm_binomial(X, y, weights=None, link="logit", maxit=25, epsilon=1e-8, colum
         dev = _binom_dev(y, mu_new, w)
         # step halving for non-finite deviance or invalid mu
         halv = 0
+        if it == 1 and (not np.isfinite(dev) or not L.valid_mu(mu_new)):
+            # as R's glm.fit: no earlier coefficients to step back to
+            raise ValueError("no valid set of coefficients has been found: please supply "
+                             "starting values")
         while (not np.isfinite(dev) or not L.valid_mu(mu_new)) and halv < 30:
             beta_new = (beta_new + beta) / 2
             eta_new = _rowwise_dot(Xs, beta_new)
@@ -284,6 +288,10 @@ def glm_binomial_blocked(design, y, weights=None, link="logit", maxit=25, epsilo
         mu_new = L.linkinv(eta_new)
         dev = _binom_dev(y, mu_new, w)
         halv = 0
+        if it == 1 and (not np.isfinite(dev) or not L.valid_mu(mu_new)):
+            # as R's glm.fit: no earlier coefficients to step back to
+            raise ValueError("no valid set of coefficients has been found: please supply "
+                             "starting values")
         while (not np.isfinite(dev) or not L.valid_mu(mu_new)) and halv < 30:
             beta_new = (beta_new + beta) / 2
             eta_new = linpred(beta_new)
