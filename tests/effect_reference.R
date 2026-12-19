@@ -2,14 +2,17 @@
 # weights, subclasses), fit lm() and compute the average comparison twice:
 #  (a) marginaleffects::avg_comparisons(), as in MatchIt's "Estimating Effects" vignette;
 #  (b) the same contrast by hand: c = target-weighted mean of X(1) - X(0), se = sqrt(c'Vc),
-#      V from sandwich (vcovCL HC1 for clusters, vcovHC otherwise, vcov() for "iid").
+#      V from sandwich (vcovCL HC1 for clusters, vcovHC otherwise, vcov() for "iid");
+#  (c) for "CR2": clubSandwich::vcovCR(type = "CR2") clustered on subclass, and the
+#      Satterthwaite degrees of freedom from clubSandwich::linear_contrast().
 # Usage: Rscript tests/effect_reference.R INDIR OUT.json   (INDIR from tests/effect_export.py)
 args <- commandArgs(trailingOnly = TRUE)
-suppressMessages({library(sandwich); library(jsonlite)})
+suppressMessages({library(sandwich); library(jsonlite); library(clubSandwich)})
 have_me <- requireNamespace("marginaleffects", quietly = TRUE)
 cases <- fromJSON(file.path(args[1], "cases.json"))
 vfun <- function(fit, md, vc) {
   if (vc == "iid") return(vcov(fit))
+  if (vc == "CR2") return(vcovCR(fit, cluster = md$subclass, type = "CR2"))
   if (startsWith(vc, "~")) {
     cl <- all.vars(as.formula(vc))
     return(vcovCL(fit, cluster = md[, cl, drop = FALSE], type = "HC1"))
@@ -31,8 +34,12 @@ for (k in names(cases)) {
   w <- md$weights[tgt] / sum(md$weights[tgt])
   cc <- colSums((X1[tgt, ok, drop = FALSE] - X0[tgt, ok, drop = FALSE]) * w)
   V <- vfun(fit, md, cs$vcov)
-  o <- list(manual_estimate = sum(cc * b[ok]), manual_se = sqrt(drop(t(cc) %*% V %*% cc)))
-  if (have_me) {
+  o <- list(manual_estimate = sum(cc * b[ok]), manual_se = sqrt(drop(t(cc) %*% as.matrix(V) %*% cc)))
+  if (cs$vcov == "CR2") {
+    lc <- linear_contrast(fit, vcov = V, contrasts = matrix(cc, nrow = 1), test = "Satterthwaite")
+    o$cr2_estimate <- lc$Est; o$cr2_se <- lc$SE; o$cr2_df <- lc$df
+  }
+  if (have_me && cs$vcov != "CR2") {
     vme <- if (cs$vcov == "iid") TRUE else if (startsWith(cs$vcov, "~")) as.formula(cs$vcov) else cs$vcov
     ac <- marginaleffects::avg_comparisons(fit, variables = "treat", vcov = vme,
                                            newdata = md[tgt, ], wts = "weights")
@@ -42,5 +49,6 @@ for (k in names(cases)) {
 }
 res[["_versions"]] <- list(R = R.version.string,
   sandwich = as.character(packageVersion("sandwich")),
+  clubSandwich = as.character(packageVersion("clubSandwich")),
   marginaleffects = if (have_me) as.character(packageVersion("marginaleffects")) else "not installed")
 writeLines(toJSON(res, digits = NA, auto_unbox = TRUE), args[2])

@@ -147,9 +147,10 @@ def test_constrained_full_matches_exhaustive_optimum(seed):
                 continue
             _, sub = run(t, x, method="full", max_controls=mx)
             best = brute_full(t, x, mnc=1, mxc=mx)
-            got = cost_from_subclass(t, x, sub)
-            if np.isfinite(best) and (sub >= 0).all():
-                assert got == pytest.approx(best, abs=1e-12)
+            if np.isfinite(best):
+                # a complete design exists: no unit may disappear and the cost must match
+                assert (sub >= 0).all()
+                assert cost_from_subclass(t, x, sub) == pytest.approx(best, abs=1e-12)
 
 
 @pytest.mark.parametrize("seed", range(4))
@@ -253,3 +254,112 @@ def test_infeasible_constrained_full_is_reported():
     d = pd.DataFrame(dict(t=t, x=x))
     with pytest.raises(ValueError, match="No matches"):
         fm.matchit("t ~ x", data=d, method="full", distance=x, min_controls=2, max_controls=3)
+
+
+# ------------------------------------------------------------------ referee counterexamples
+
+def _full(a, b, **kw):
+    d = pd.DataFrame(dict(t=[1] * len(a) + [0] * len(b), x=list(a) + list(b)))
+    return fm.matchit("t ~ x", data=d, distance=d.x.to_numpy(float), method="full", **kw)
+
+
+def test_tie_break_never_raises_the_cost():
+    """Treated (0, 0, 1e-10, 1), controls (0, 1e-10, 1e-10, 1): a zero-cost cover exists.
+    The fewest-edge tie break must not trade it for four pairs costing 1e-10."""
+    m = _full([0, 0, 1e-10, 1], [0, 1e-10, 1e-10, 1])
+    si = m.solver_info[0]
+    assert si["status"] == "optimal"
+    assert si["objective"] == 0.0
+    assert si["objective"] <= si["primary_objective"]
+    assert si["objective"] >= si["lower_bound"]
+
+
+def test_tie_break_scope_is_the_candidate_graph():
+    """All 16 units at zero: every cover costs zero; the secondary search is limited to the
+    candidate graph, which the diagnostics say. The design must still be a valid zero-cost
+    cover of every unit."""
+    m = _full([0.0] * 8, [0.0] * 8)
+    si = m.solver_info[0]
+    assert si["objective"] == 0.0 and si["status"] == "optimal"
+    assert "candidate graph" in si["tie_break"]
+    assert (sub_of(m) >= 0).all()
+
+
+@pytest.mark.parametrize("s", [1.0, 2.0 ** -30, 2.0 ** -60, 2.0 ** 60])
+def test_dense_constrained_full_is_scale_invariant(s):
+    """Treated (0, s), controls (s, 0), one control each: the zero-cost pairing must be
+    found at every power-of-two scale (the mandatory-slot bonus used to swamp small costs)."""
+    d = pd.DataFrame(dict(t=[1, 1, 0, 0], x=np.array([0, 1, 1, 0]) * s))
+    m = fm.matchit("t ~ x", data=d, method="full", min_controls=1, max_controls=1,
+                   distance=d.x.to_numpy())
+    assert m.solver_info[0]["objective"] == 0.0
+    assert sub_of(m).tolist() == [0, 1, 1, 0] or same_partition(sub_of(m), np.array([0, 1, 1, 0]))
+
+
+def _lex_reference(D):
+    """Maximum-cardinality, then minimum-cost assignment of rows to columns of D (inf =
+    forbidden), by an independent dense solve with a forbidden-pair penalty."""
+    from scipy.optimize import linear_sum_assignment
+    fin = np.isfinite(D)
+    big = (np.abs(D[fin]).sum() + 1.0) * (D.shape[0] + 1) if fin.any() else 1.0
+    C = np.where(fin, D, big)
+    r, c = linear_sum_assignment(C)
+    ok = fin[r, c]
+    return int(ok.sum()), float(D[r[ok], c[ok]].sum())
+
+
+def test_hall_violation_returns_maximum_partial_matching():
+    """Referee example: rows 1 and 2 can only use control 4 (antiexact). No complete pair
+    matching exists; the result must be flagged and be a maximum matching of minimum cost:
+    (2,4) and (3,5), cost 4."""
+    d = pd.DataFrame(dict(t=[1, 1, 1, 0, 0, 0], a=[0, 0, 1, 1, 0, 0]))
+    with pytest.warns(UserWarning, match="impossible"):
+        m = fm.matchit("t ~ a", data=d, method="optimal",
+                       distance=np.arange(6, dtype=float), antiexact=["a"])
+    si = m.solver_info[0]
+    assert si["status"] == "optimal (maximum partial matching)"
+    assert si["n_matched"] == 2 and si["n_required"] == 3
+    assert si["objective"] == pytest.approx(4.0)
+    sub = sub_of(m)
+    assert sub[0] < 0 and sub[5] < 0 and sub[1] == sub[3] and sub[2] == sub[4]
+
+
+def test_constrained_full_reports_unfillable_slots():
+    d = pd.DataFrame(dict(t=[1, 1, 1, 0, 0, 0], a=[0, 0, 1, 1, 0, 0]))
+    with pytest.warns(UserWarning, match="cannot be made"):
+        m = fm.matchit("t ~ a", data=d, method="full", min_controls=1, max_controls=1,
+                       distance=np.arange(6, dtype=float), antiexact=["a"])
+    assert m.solver_info[0]["status"].startswith("infeasible")
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_deficient_subsets_match_independent_lexicographic_optimum(seed):
+    """Random antiexact patterns (often violating Hall's condition without isolated
+    vertices): the number matched and the cost must equal an independent dense solve."""
+    rng = np.random.default_rng(seed)
+    for _ in range(25):
+        nt = int(rng.integers(2, 6))
+        nc = int(rng.integers(nt, 8))
+        t = np.r_[np.ones(nt, int), np.zeros(nc, int)]
+        a = rng.integers(0, 2, nt + nc)
+        x = rng.random(nt + nc)
+        D = np.abs(x[:nt, None] - x[None, nt:])
+        D[a[:nt, None] == a[None, nt:]] = np.inf            # antiexact forbids equal a
+        n_ref, c_ref = _lex_reference(D)
+        if n_ref == 0:
+            continue
+        d = pd.DataFrame(dict(t=t, a=a, x=x))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for kw in (dict(distance=x), dict(distance="euclidean")):
+                try:
+                    m = fm.matchit("t ~ x", data=d, method="optimal", antiexact=["a"], **kw)
+                except ValueError:
+                    assert n_ref == 0
+                    continue
+                sub = sub_of(m)
+                si = m.solver_info[0]
+                assert si["n_matched"] == n_ref
+                partial = si["status"] == "optimal (maximum partial matching)"
+                assert partial == (n_ref < nt)
+                assert cost_from_subclass(t, x, sub) == pytest.approx(c_ref, abs=1e-12)

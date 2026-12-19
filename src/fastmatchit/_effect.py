@@ -20,7 +20,7 @@ from scipy import stats
 
 from . import _design as D
 
-_VCOV_TYPES = ("cluster", "HC0", "HC1", "HC2", "HC3", "const")
+_VCOV_TYPES = ("cluster", "CR2", "HC0", "HC1", "HC2", "HC3", "const")
 
 
 # --------------------------------------------------------------------------- result object
@@ -49,6 +49,7 @@ class EffectResult:
     contrast: pd.Series | None = None
     n_clusters: dict | None = None
     df_resid: int | None = None
+    df: float | None = None
     notes: list = field(default_factory=list)
 
     def to_frame(self) -> pd.DataFrame:
@@ -63,6 +64,9 @@ class EffectResult:
         lo, hi = _ci_labels(self.conf_level)
         if self.vcov == "cluster":
             se_txt = f"cluster-robust (HC1), clustered on {', '.join(self.cluster)}"
+        elif self.vcov == "CR2":
+            se_txt = (f"cluster-robust (CR2), clustered on {', '.join(self.cluster)}; "
+                      f"t interval with {self.df:.1f} Satterthwaite df")
         elif self.vcov == "const":
             se_txt = "conventional (not robust)"
         else:
@@ -72,7 +76,9 @@ class EffectResult:
             (", ".join(self.covariates) if len(self.covariates) <= 8
              else f"{len(self.covariates)} covariates"))
         p = "<0.001" if self.p_value < 0.001 else f"{self.p_value:.3f}"
-        head = f"{'Estimand':<9}{'Estimate':>12}{'Std. Error':>12}{'z':>8}{'Pr(>|z|)':>10}{lo:>12}{hi:>12}"
+        zt = "t" if self.df is not None else "z"
+        head = (f"{'Estimand':<9}{'Estimate':>12}{'Std. Error':>12}{zt:>8}"
+                f"{'Pr(>|' + zt + '|)':>10}{lo:>12}{hi:>12}")
         row = (f"{self.estimand:<9}{self.estimate:>12.4g}{self.std_error:>12.4g}"
                f"{self.statistic:>8.2f}{p:>10}{self.conf_low:>12.4g}{self.conf_high:>12.4g}")
         return "\n".join([
@@ -146,6 +152,93 @@ def _keep_columns_gram(A, tol=1e-7):
         if r2 > (tol ** 2) * ajj:
             keep.append(j)
     return np.array(keep, dtype=int)
+
+
+def _contrast_estimable(c, keep, k, Xw=None, A=None, rtol=1e-7):
+    """Is the contrast c identified by the weighted design? Every dropped (aliased) column j
+    equals a combination X_K b_j of the kept columns, so e_j - b_j spans the null space of
+    the design; c is estimable exactly when c . (e_j - b_j) = 0 for every dropped j. Returns
+    (estimable, list of (column index, discrepancy))."""
+    keep = np.asarray(keep, int)
+    dropped = [j for j in range(k) if j not in set(keep.tolist())]
+    bad = []
+    for j in dropped:
+        if A is not None:
+            if A[j, j] <= 0:                      # zero column: its coefficient is free
+                b = np.zeros(len(keep))
+            else:
+                b = np.linalg.lstsq(A[np.ix_(keep, keep)], A[keep, j], rcond=None)[0]
+        else:
+            if not np.any(Xw[:, j]):
+                b = np.zeros(len(keep))
+            else:
+                b = np.linalg.lstsq(Xw[:, keep], Xw[:, j], rcond=None)[0]
+        disc = c[j] - c[keep] @ b
+        scale = abs(c[j]) + np.abs(c[keep]) @ np.abs(b) + 1e-300
+        if abs(disc) > rtol * max(scale, 1.0):
+            bad.append((j, float(disc)))
+    return not bad, bad
+
+
+def _cr2(X, w, resid, codes, G, c, return_p=False):
+    """Bias-reduced cluster-robust variance (CR2; Bell and McCaffrey 2002) for a weighted
+    least squares fit with analysis weights w, with an identity working variance (the
+    weights are not treated as inverse variances), and the Satterthwaite degrees of freedom
+    of the contrast c under that working model (Pustejovsky and Tipton 2018). This is the
+    default of clubSandwich::vcovCR() for a weighted lm.
+
+    With M = (X'WX)^-1, H = X M X'W and B_g = (I - H)_g. (I - H)_g.' (the rows of cluster g),
+    the adjustment is A_g = B_g^(-1/2) (pseudo-inverse square root when singular) and
+    V = M sum_g X_g'W_g A_g e_g e_g' A_g W_g X_g M. Returns (V, df[, p]) where p stacks
+    p_g = A_g W_g X_g M c, so that c'Vc = sum_g (p_g' e_g)^2."""
+    n, k = X.shape
+    M = np.linalg.inv(_cross(X, w))
+    Q = _cross(X, w * w)
+    MQM = M @ Q @ M
+    Mc = M @ c
+    order = np.argsort(codes, kind="stable")
+    sizes = np.bincount(codes, minlength=G)
+    starts = np.r_[0, np.cumsum(sizes)[:-1]]
+    meat = np.zeros((k, k))
+    alpha = np.zeros((k, G))
+    beta = np.zeros((k, G))
+    d = np.zeros(G)
+    pvec = np.zeros(n) if return_p else None
+    for ng in np.unique(sizes):
+        if ng == 0:
+            continue
+        gs = np.nonzero(sizes == ng)[0]
+        idx = order[starts[gs][:, None] + np.arange(ng)[None, :]]     # (m, ng)
+        Xg = X[idx]                                                   # (m, ng, k)
+        wg = w[idx]
+        eg = resid[idx]
+        T = np.einsum("mik,kl,mjl->mij", Xg, M, Xg)
+        Bg = (np.eye(ng)[None] - T * wg[:, None, :] - wg[:, :, None] * T
+              + np.einsum("mik,kl,mjl->mij", Xg, MQM, Xg))
+        Bg = (Bg + np.transpose(Bg, (0, 2, 1))) / 2
+        lam, U = np.linalg.eigh(Bg)
+        tiny = 1e-12 * max(1.0, float(np.abs(lam).max()))
+        inv_sqrt = np.where(lam > tiny, 1.0 / np.sqrt(np.clip(lam, tiny, None)), 0.0)
+        Ag = np.einsum("mij,mj,mkj->mik", U, inv_sqrt, U)
+        ue = np.einsum("mij,mj->mi", Ag, eg)
+        sg = np.einsum("mik,mi->mk", Xg, wg * ue)                    # X_g' W_g A_g e_g
+        meat += sg.T @ sg
+        pg = np.einsum("mij,mj->mi", Ag, wg * np.einsum("mik,k->mi", Xg, Mc))
+        d[gs] = np.einsum("mi,mi->m", pg, pg)
+        alpha[:, gs] = np.einsum("mik,mi->mk", Xg, pg).T
+        beta[:, gs] = np.einsum("mik,mi->mk", Xg, wg * pg).T
+        if return_p:
+            pvec[idx.ravel()] = pg.ravel()
+    V = M @ meat @ M
+    # Gram matrix of the contrast's quadratic form: D + L'KL with L = [alpha; beta]
+    L = np.vstack([alpha, beta])
+    K = np.block([[MQM, -M], [-M, np.zeros((k, k))]])
+    lkl = np.einsum("ig,ij,jg->g", L, K, L)
+    tr = d.sum() + lkl.sum()
+    KLL = K @ (L @ L.T)
+    fro2 = (d ** 2).sum() + 2 * (d * lkl).sum() + np.trace(KLL @ KLL)
+    df = float(tr ** 2 / fro2) if fro2 > 0 else np.nan
+    return (V, df, pvec) if return_p else (V, df)
 
 
 def _cluster_sums(X, u, codes, G):
@@ -246,10 +339,19 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
     data : DataFrame, optional
         Matched data to analyze instead of ``m.match_data()``; for example the output of
         ``m.get_matches()`` after matching with replacement.
-    vcov : {"auto", "cluster", "HC0", "HC1", "HC2", "HC3", "const"}
+    vcov : {"auto", "cluster", "CR2", "HC0", "HC1", "HC2", "HC3", "const"}
         Standard error type. ``"auto"`` clusters on the subclass (matched pair or set) when
-        one is available and matching was without replacement, clusters on subclass and id
-        for ``get_matches()`` output, and uses HC3 otherwise, as the MatchIt vignette advises.
+        one is available and matching was without replacement, using CR2 with a t interval;
+        it clusters on subclass and id (HC1, two-way) for ``get_matches()`` output and uses
+        HC3 otherwise. CR2 is the default for subclass clustering because, in the coverage
+        study in ``benchmark/inference``, the HC1 estimator understated the variability of
+        estimates after full matching (nominal 95% intervals covered 76% to 91% of the time),
+        while CR2 intervals covered 95% to 99%.
+        ``"cluster"`` is the HC1-type estimator of ``sandwich::vcovCL`` with a normal
+        interval. ``"CR2"`` is the bias-reduced cluster-robust estimator of Bell and McCaffrey
+        (2002) with a t interval on Satterthwaite degrees of freedom (Pustejovsky and Tipton
+        2018), as in ``clubSandwich``; it is often better calibrated when a few subclasses
+        carry much of the weight.
     cluster : str or list of str, optional
         Cluster variable(s) when ``vcov="cluster"``. Defaults to ``"subclass"``.
     interaction : bool
@@ -336,6 +438,18 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         raise ValueError("the treatment coefficient cannot be estimated (treatment is collinear "
                          "with the covariates)")
     if len(keep) < X.shape[1]:
+        ok_c, bad = _contrast_estimable(c_full, keep, X.shape[1],
+                                        A=A if large else None,
+                                        Xw=None if large else X * np.sqrt(w)[:, None])
+        if not ok_c:
+            cols = ", ".join(f"'{names[j]}'" for j, _ in bad)
+            raise ValueError(
+                f"the {estimand} is not estimable from this design: the column(s) {cols} are "
+                "collinear with other columns in the matched sample, and coefficient vectors "
+                "that fit the data equally well give different effects. Drop or recode the "
+                "covariate(s) involved, or use interaction=False if a common covariate slope "
+                "is acceptable")
+    if len(keep) < X.shape[1]:
         X = np.asfortranarray(X[:, keep])
     names = [names[j] for j in keep]
     cvec = c_full[keep]
@@ -354,7 +468,7 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
             vcov, cluster = "cluster", ["subclass", "id"]
         elif "subclass" in sub.columns and not replace and m.method != "subclass" \
                 and sub["subclass"].notna().all():
-            vcov, cluster = "cluster", ["subclass"]
+            vcov, cluster = "CR2", ["subclass"]
         else:
             vcov = "HC3"
     if vcov not in _VCOV_TYPES:
@@ -363,6 +477,17 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
     if vcov == "cluster":
         cluster = ["subclass"] if cluster is None else ([cluster] if isinstance(cluster, str)
                                                         else list(cluster))
+        for c in cluster:
+            if c not in sub.columns:
+                raise ValueError(f"cluster variable '{c}' not found in the matched data")
+            if sub[c].isna().any():
+                raise ValueError(f"cluster variable '{c}' has missing values")
+        clusters = sub[cluster].reset_index(drop=True)
+    elif vcov == "CR2":
+        cluster = ["subclass"] if cluster is None else ([cluster] if isinstance(cluster, str)
+                                                        else list(cluster))
+        if len(cluster) != 1:
+            raise ValueError("vcov='CR2' supports one cluster variable")
         for c in cluster:
             if c not in sub.columns:
                 raise ValueError(f"cluster variable '{c}' not found in the matched data")
@@ -379,7 +504,17 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         if few and min(n_clusters.values()) >= 2:
             notes.append(f"few clusters ({', '.join(f'{c}: {n_clusters[c]}' for c in few)}); "
                          "cluster-robust standard errors and normal intervals may be unreliable")
-    V = _vcov(X, w, resid, vcov, clusters, notes)
+    df_t = None
+    if vcov == "CR2":
+        codes, uniq = pd.factorize(clusters[cluster[0]], sort=False)
+        if len(uniq) < 2:
+            raise ValueError("CR2 standard errors need at least two clusters")
+        if n <= X.shape[1]:
+            raise ValueError(f"no residual degrees of freedom: {n} rows for {X.shape[1]} "
+                             "coefficients; use fewer covariates or interaction=False")
+        V, df_t = _cr2(X, w, resid, np.asarray(codes), len(uniq), cvec)
+    else:
+        V = _vcov(X, w, resid, vcov, clusters, notes)
 
     est = float(cvec @ beta)
     var = float(cvec @ V @ cvec)
@@ -399,8 +534,13 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         warnings.warn(t, UserWarning, stacklevel=2)
     ok_se = np.isfinite(se) and se > 0
     z = est / se if ok_se else np.nan
-    pval = float(2 * stats.norm.sf(abs(z))) if ok_se else np.nan
-    q = stats.norm.ppf(1 - (1 - conf_level) / 2)
+    if df_t is not None and np.isfinite(df_t):
+        # CR2: t reference distribution with Satterthwaite degrees of freedom
+        pval = float(2 * stats.t.sf(abs(z), df_t)) if ok_se else np.nan
+        q = stats.t.ppf(1 - (1 - conf_level) / 2, df_t)
+    else:
+        pval = float(2 * stats.norm.sf(abs(z))) if ok_se else np.nan
+        q = stats.norm.ppf(1 - (1 - conf_level) / 2)
 
     bse = np.sqrt(np.clip(np.diag(V), 0, None))
     coef = pd.DataFrame({"estimate": beta, "std_error": bse}, index=names)
@@ -412,4 +552,4 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
                         n_control=int((a == 0).sum()), covariates=cov_names,
                         interaction=interaction, coefficients=coef,
                         contrast=pd.Series(cvec, index=names), n_clusters=n_clusters,
-                        df_resid=int(n - X.shape[1]), notes=notes)
+                        df_resid=int(n - X.shape[1]), df=df_t, notes=notes)

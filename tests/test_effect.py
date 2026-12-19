@@ -43,8 +43,8 @@ def close(r, key):
 
 def test_nearest(d):
     m = fm.matchit(F, data=d)
-    close(m.estimate_effect("re78"), "nearest_cluster")
-    close(m.estimate_effect("re78", covariates=False), "nearest_nocov")
+    close(m.estimate_effect("re78", vcov="cluster"), "nearest_cluster")
+    close(m.estimate_effect("re78", covariates=False, vcov="cluster"), "nearest_nocov")
     close(m.estimate_effect("re78", vcov="HC1"), "nearest_hc1")
     close(m.estimate_effect("re78", vcov="const"), "nearest_const")
 
@@ -67,6 +67,11 @@ def test_against_r_on_identical_matched_sets(name, d):
     r = m.estimate_effect("re78", data=md if CASES[name][1] else None, **ek)
     assert r.estimate == pytest.approx(ref["manual_estimate"], rel=1e-8)
     assert r.std_error == pytest.approx(ref["manual_se"], rel=1e-7)
+    if CASES[name][5] == "CR2":
+        assert r.vcov == "CR2"
+        assert r.estimate == pytest.approx(ref["cr2_estimate"], rel=1e-8)
+        assert r.std_error == pytest.approx(ref["cr2_se"], rel=1e-7)
+        assert r.df == pytest.approx(ref["cr2_df"], rel=1e-6)
     if "me_estimate" in ref:
         assert r.estimate == pytest.approx(ref["me_estimate"], rel=1e-7)
         assert r.std_error == pytest.approx(ref["me_se"], rel=1e-6)
@@ -127,7 +132,7 @@ def test_negative_contrast_variance_gives_no_inference(monkeypatch):
     m = fm.matchit("treat ~ age + educ", data=l)
     monkeypatch.setattr(_effect, "_vcov", lambda X, *a, **k: -np.eye(X.shape[1]))
     with pytest.warns(UserWarning, match="negative"):
-        e = m.estimate_effect("re78")
+        e = m.estimate_effect("re78", vcov="cluster")
     assert np.isnan(e.std_error) and np.isnan(e.conf_low) and np.isnan(e.p_value)
 
 
@@ -150,3 +155,44 @@ def test_contrast_vector_is_target_mean_of_design_difference():
     assert e.contrast["treat"] == 1.0
     assert e.contrast["treat:age"] == pytest.approx((wt * tr.age).sum())
     assert e.contrast["age"] == 0.0
+
+
+def test_reference_file_covers_every_case():
+    ref = json.loads(REF_FILE.read_text())
+    assert set(k for k in ref if not k.startswith("_")) == set(CASES)
+
+
+def test_nonestimable_contrast_is_refused():
+    """Referee example: x = t*x on every row, so (0,0,1,-1) is in the null space of
+    (1, t, x, t:x) and has inner product -0.5 with the ATT contrast."""
+    d = pd.DataFrame(dict(t=[1, 1, 0, 0] * 20, x=[0, 1, 0, 0] * 20))
+    d["y"] = np.random.default_rng(15).standard_normal(80)
+    m = fm.matchit("t ~ x", data=d, distance=np.zeros(80), method="nearest")
+    with pytest.raises(ValueError, match="not estimable"):
+        m.estimate_effect("y")
+    # a common slope identifies the effect
+    assert np.isfinite(m.estimate_effect("y", interaction=False).estimate)
+
+
+def test_estimable_rank_deficiency_is_accepted(d):
+    """A duplicated covariate is aliased but leaves the contrast identified."""
+    d = d.copy()
+    d["age2"] = 2 * d["age"]
+    m = fm.matchit(F, data=d)
+    r1 = m.estimate_effect("re78", covariates=["age", "educ"])
+    r2 = m.estimate_effect("re78", covariates=["age", "age2", "educ"])
+    assert r2.estimate == pytest.approx(r1.estimate, rel=1e-10)
+    assert r2.std_error == pytest.approx(r1.std_error, rel=1e-8)
+
+
+def test_cr2_reduces_to_hc2_for_singletons_without_weights():
+    rng = np.random.default_rng(3)
+    n = 200
+    d = pd.DataFrame(dict(t=rng.integers(0, 2, n), x=rng.normal(size=n)))
+    d["y"] = d.t + d.x + rng.normal(size=n)
+    m = fm.matchit("t ~ x", data=d, method=None)
+    md = m.match_data()
+    md["one"] = np.arange(n)
+    a = m.estimate_effect("y", data=md, vcov="CR2", cluster="one", estimand="ATE")
+    b = m.estimate_effect("y", data=md, vcov="HC2", estimand="ATE")
+    assert a.std_error == pytest.approx(b.std_error, rel=1e-10)

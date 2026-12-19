@@ -29,7 +29,7 @@ def record(**kw):
     """Store one record; warn when the subproblem is not certified."""
     if _RECORDS is not None:
         _RECORDS.append(kw)
-    st = kw.get("status")
-    if st not in ("optimal", "optimal (exact algorithm)", "optimal (dense)", "infeasible"):
+    st = str(kw.get("status"))
+    if not (st.startswith("optimal") or st.startswith("infeasible")):
         warnings.warn(f"{kw.get('problem', 'subproblem')}: status '{st}' "
                       f"({kw.get('message', '')})", CertificationWarning, stacklevel=3)

@@ -396,22 +396,25 @@ def _ignored_inputs(method, distance, mahvars, exact, antiexact, caliper, discar
                     reestimate, replace, ratio, m_order, estimand):
     ign = set()
     if method is None:
-        return {"exact", "mahvars", "antiexact", "caliper", "replace", "m_order"}
+        return {"exact", "mahvars", "antiexact", "caliper", "replace", "m_order", "ratio"}
     allowed = {
-        "nearest": {"distance", "exact", "mahvars", "antiexact", "caliper", "discard", "replace", "m_order"},
-        "optimal": {"distance", "exact", "mahvars", "antiexact", "discard"},
+        "nearest": {"distance", "exact", "mahvars", "antiexact", "caliper", "discard", "replace", "m_order",
+                    "ratio"},
+        "optimal": {"distance", "exact", "mahvars", "antiexact", "discard", "ratio"},
         "full": {"distance", "exact", "mahvars", "antiexact", "caliper", "discard"},
         "quick": {"distance", "exact", "mahvars", "caliper", "discard"},
-        "genetic": {"distance", "exact", "mahvars", "antiexact", "caliper", "discard", "replace", "m_order"},
+        "genetic": {"distance", "exact", "mahvars", "antiexact", "caliper", "discard", "replace", "m_order",
+                    "ratio"},
         "cem": {"m_order"},
         "exact": set(),
         "subclass": {"distance", "discard"},
-        "cardinality": {"exact", "mahvars", "discard"},
+        "cardinality": {"exact", "mahvars", "discard", "ratio"},
     }[method]
     given = {"distance": True, "mahvars": mahvars is not None, "exact": exact is not None,
              "antiexact": antiexact is not None, "caliper": caliper is not None,
              "discard": not (isinstance(discard, str) and discard == "none"),
-             "replace": bool(replace), "m_order": m_order is not None}
+             "replace": bool(replace), "m_order": m_order is not None,
+             "ratio": ratio is not None and ratio != 1}
     for k, g in given.items():
         if k not in allowed:
             ign.add(k)
