@@ -95,29 +95,30 @@ related helpers.
 Formulas follow R: `"treat ~ age + I(age^2) + factor(married) + np.log(re74 + 1)"`, and
 `"treat ~ . - (id + re78)"` uses every column except `id` and `re78`.
 
-## Validation against R MatchIt 4.7.2 (Lalonde data)
+## Validation against R MatchIt
 
-- **Identical to R** (weights, match matrix, and every number in the balance table):
-  nearest neighbor in 30 configurations (replacement, ratio, calipers on distance and
-  covariates, negative calipers, exact, mahvars, all four metrics, all `m.order`
-  options, ATC, discard/reestimate, `reuse.max`, variable ratio, antiexact, all links,
-  s.weights, unit.id), exact, CEM (including k2k with every metric), and subclass.
-- **Optimal and full:** total within-subclass distance is always **equal to or lower
-  than R's**. optmatch rounds distances (`tol = 0.001`); fastmatchit solves the problem
-  exactly. Matched counts are the same as R's.
-- **Quick:** identical except where nearest neighbors are exactly tied. Note: R
-  4.7.2's `quick` assigns subclasses to *discarded* units when `discard` is used;
-  fastmatchit doesn't.
-- **Genetic:** balance comparable to R's GenMatch, about 3x faster. The genetic
-  algorithm is stochastic, so individual matches differ.
-- **Cardinality:** the same optimal match size as R. When several subsets are equally
-  optimal, the chosen subset may differ.
-- **Propensity models** vs R: correlation 0.94-0.999 (BART 0.999, GAM 0.99).
+The test suite compares fastmatchit with R MatchIt 4.8.2 (optmatch 0.10.8, quickmatch 0.2.3,
+scclust 0.2.5, R 4.6.1) on 5 datasets and 50 configurations each (250 comparisons), and
+classifies every comparison in a [case ledger](https://github.com/famutimine/fastmatchit/tree/main/tests/validation):
 
-A second suite compares 46 matching setups on 5 datasets with R MatchIt 4.8.2 (230 checks,
-all passing); the [validation notes](https://github.com/famutimine/fastmatchit/tree/main/tests/validation) list the criteria and the
-known differences. To repeat all checks against the saved R reference results (no R needed),
-clone the [GitHub repository](https://github.com/famutimine/fastmatchit) and run `pytest tests/`.
+| Category | Windows 11 | Linux |
+|---|---|---|
+| Identical pairs or subclasses, weights and balance table | 181 | 184 |
+| Equal weights and balance, other pairs | 5 | 4 |
+| Nearest neighbor: verified tie at the first divergent unit | 4 | 2 |
+| Optimal and full: lower total distance than optmatch (which rounds distances) | 34 | 34 |
+| Optimal and full: equal total distance | 10 | 10 |
+| Different retention (GGI, full matching with `max_controls`) | 1 | 1 |
+| Both packages stop with the same error | 7 | 7 |
+| Unresolved (quick: scclust's tie order; k:k CEM on GGI; Cauchit link on GGI) | 8 | 8 |
+
+Genetic matching (balance over seeds) and cardinality matching (same optimal sizes) are compared
+separately, and `estimate_effect()` agrees with `lm()` + `marginaleffects::avg_comparisons()` +
+`sandwich` to 1e-11 on identical matched sets. Optimal and full matching are certified optimal
+by LP duality; the status of every solve is in `m.solver_info`.
+
+To repeat all checks against the saved R reference results (no R needed), clone the
+[GitHub repository](https://github.com/famutimine/fastmatchit) and run `pytest tests/`.
 
 ## Speed
 

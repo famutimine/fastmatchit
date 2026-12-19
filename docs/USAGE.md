@@ -434,8 +434,28 @@ Tips:
   built through formulaic, which makes extra copies of the data.
 * Genetic matching runs one full match per candidate solution; reduce `pop_size` for big data.
 * Cardinality matching solves an integer program; use `time=` to cap the solver time.
-* Full matching with `min_controls`, `max_controls` or `omit_fraction` uses an LP solver and is
-  slower than the unconstrained case.
+* Full matching with `min_controls`, `max_controls` or `omit_fraction` uses an LP solver and
+  does not scale like the other methods (minutes at tens of thousands of units).
+* Threads: `fm.set_num_threads(1)` (or the environment variable `FASTMATCHIT_NUM_THREADS=1`)
+  limits every parallel part of fastmatchit (Numba kernels, KD-tree queries, scikit-learn
+  models) to one thread; `fm.set_num_threads(None)` restores the default.
+
+### Solver status and options
+
+Optimal, full and cardinality matching report how each subproblem was solved:
+
+```text
+m = fm.matchit(f, data=lalonde, method="full")
+m.solver_info[0]["status"]       # 'optimal', 'optimal (exact algorithm)', 'optimal (dense)',
+                                 # 'infeasible', 'not certified' or 'time limit'
+m.solver_info[0]["tolerance"]    # certificate tolerance (relative to the largest distance)
+```
+
+A result that could not be certified optimal raises `fm.CertificationWarning`; to stop instead,
+turn it into an error with `warnings.simplefilter("error", fm.CertificationWarning)`.
+Misspelled or inapplicable options are errors (`max_contorls=3` gives "Did you mean
+`max_controls`?"); the options used are in `m.options`. The full list of options by method is
+in the [reference manual](https://github.com/famutimine/fastmatchit/blob/main/docs/API.md).
 
 ## 12. Translating R MatchIt code
 
