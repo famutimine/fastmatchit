@@ -114,8 +114,10 @@ classifies every comparison in a [case ledger](https://github.com/famutimine/fas
 
 Genetic matching (balance over seeds) and cardinality matching (same optimal sizes) are compared
 separately, and `estimate_effect()` agrees with `lm()` + `marginaleffects::avg_comparisons()` +
-`sandwich` to 1e-11 on identical matched sets. Optimal and full matching are certified optimal
-by LP duality; the status of every solve is in `m.solver_info`.
+`sandwich` to 1e-11, and its default CR2 standard errors with `clubSandwich`, on identical
+matched sets. For optimal and full matching an LP dual bound certifies the returned cost to
+within a reported additive tolerance; the status and bound of every solve are in
+`m.solver_info`.
 
 To repeat all checks against the saved R reference results (no R needed), clone the
 [GitHub repository](https://github.com/famutimine/fastmatchit) and run `pytest tests/`.
@@ -202,4 +204,4 @@ the results reported in the paper are in `benchmark/results_paper`.
 The [usage guide](https://github.com/famutimine/fastmatchit/blob/main/docs/USAGE.md) covers every method, option and plot, with
 the matching R code for each.
 
-License: GPL-3.0-or-later. Parts of the code are translated from R packages under GPL (>= 2), GPL (>= 3) and MIT licenses; see [docs/PROVENANCE.md](https://github.com/famutimine/fastmatchit/blob/main/docs/PROVENANCE.md).
+License: GPL-3.0-or-later, except the files translated from the R package Matching, which are GPL-3.0-only (so the package as a whole is distributed under GPL version 3). Parts of the code are translated from R packages under GPL (>= 2), GPL (>= 3), GPL-3 and MIT licenses; see [docs/PROVENANCE.md](https://github.com/famutimine/fastmatchit/blob/main/docs/PROVENANCE.md).

@@ -1,10 +1,11 @@
 # Provenance of translated code and bundled data
 
-fastmatchit is distributed under the GNU General Public License, version 3 or later
-(GPL-3.0-or-later). Several modules translate algorithms and behavior from R packages, and the
+fastmatchit is distributed under the GNU General Public License: the author's code under
+version 3 or later and the files translated from Matching under version 3 only (see "Terms of
+the translated GPL-3 material" below). Several modules translate algorithms and behavior from R packages, and the
 test suite bundles datasets from R packages. This file lists each source, its license and
 what fastmatchit takes from it. All sources below are free software whose licenses permit
-redistribution under GPL-3.0-or-later.
+redistribution under version 3 of the GPL.
 
 ## Translated code
 
@@ -34,7 +35,26 @@ software:
     USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Versions 0.1.0 to 0.1.5 declared GPL-2.0-or-later. Because `_quick.py` and `_genetic.py`
-translate GPL-3 code, version 0.1.6 corrects the license to GPL-3.0-or-later.
+translate GPL-3 code, version 0.1.6 corrects the license.
+
+### Terms of the translated GPL-3 material
+
+The license fields of the R sources differ in whether later versions of the GPL may be used:
+
+* quickmatch and scclust declare "GPL (>= 3)", which permits version 3 or any later version.
+  `_quick.py` is therefore offered under GPL-3.0-or-later.
+* Matching declares "GPL-3", which in R's license database means version 3 only, without the
+  later-version option. `_genetic.py`, which translates the genetic search and fitness function
+  of `GenMatch`, and the two test datasets taken from Matching (`lalonde_dw.csv`, `ggi.csv`) are
+  therefore distributed under GPL-3.0-only. These files carry an SPDX line saying so.
+* MatchIt and R's `stats` declare "GPL (>= 2)", compatible with either choice.
+* optmatch is MIT licensed; its notice is reproduced above.
+
+The author's own code is offered under GPL-3.0-or-later. Because the distribution contains
+GPL-3.0-only files, the package as a whole can be redistributed under version 3 of the GPL;
+the package metadata states the license expression `GPL-3.0-or-later AND GPL-3.0-only`
+accordingly. This section records provenance and the terms the sources declare; it is not a
+legal opinion.
 
 ## Bundled data
 

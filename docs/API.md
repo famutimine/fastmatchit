@@ -53,9 +53,13 @@ Matches treated and control units, as `MatchIt::matchit()`. R's dotted argument 
 | `subclass` | `subclass` (6), `min_n` (1) |
 | `cardinality` | `tols` (0.05), `std_tols` (True), `time` (120 s), `focal`, `solver` (`"highs"` only) |
 
-**Errors.** `TypeError` for an unknown option (with the closest valid name) or an option that
-does not apply to the method; `ValueError` for invalid values, missing data, no matches, an
-infeasible cardinality problem, or a score model without valid starting values.
+**Errors.** `TypeError` for an unknown option (with the closest valid name) or a
+method-specific option of another method (for example `omit_fraction` with `"nearest"`);
+`ValueError` for invalid values, missing data, no matches, an infeasible cardinality problem,
+or a score model without valid starting values. General arguments of `matchit()` that the
+chosen method does not use (`ratio`, `replace`, `caliper`, `exact`, `mahvars`, `antiexact`,
+`discard`, `m_order`) are ignored with a `UserWarning` ("The argument `ratio` is not used with
+method = 'full' and will be ignored"), as in MatchIt.
 
 **Warnings.** `UserWarning` for R's warnings (for example fewer controls than treated units);
 `RuntimeWarning` from the GLM (non-convergence, fitted probabilities 0 or 1, ill-conditioned
@@ -74,7 +78,7 @@ be certified optimal or a cardinality program stopped at its time limit.
 | `distance` | Scores (Series) or `None` |
 | `treat`, `discarded`, `s_weights`, `X` | Treatment, discarded flags, sampling weights, covariates |
 | `model` | Fitted score model |
-| `solver_info` | List of dicts, one per optimization subproblem: `status` (`optimal`, `optimal (exact algorithm)`, `optimal (dense)`, `infeasible`, `not certified`, `time limit`), `objective`, `min_reduced_cost`, `duality_gap` or `complementary_slackness_error` or `mip_gap`, `tolerance`, `rounds`, `graph_edges`, `tie_break`, `message` |
+| `solver_info` | List of dicts, one per optimization subproblem: `status` (`optimal`, `optimal (exact algorithm)`, `optimal (dense)`, `optimal (maximum partial matching)`, `infeasible`, `infeasible (partial matching returned)`, `not certified`, `time limit`), `objective` (returned cost), `lower_bound` (dual bound after lowering potentials by the tolerance), `primary_objective`, `n_required` and `n_matched` (pair matching), `min_reduced_cost`, `duality_gap` or `complementary_slackness_error` or `mip_gap`, `tolerance`, `rounds`, `graph_edges`, `tie_break`, `message`. For `optimal`, the returned cost exceeds the optimum by at most `objective - lower_bound`. |
 | `options` | Method-specific options used |
 | `info`, `call`, `formula`, `estimand`, `method` | Descriptions of the call |
 
@@ -98,14 +102,16 @@ the standard error is `sqrt(c' V c)`.
 | `covariates` | formula right-hand side | List, formula string, or `False` for no adjustment |
 | `estimand` | that of `m` | Target group: treated (ATT), controls (ATC) or all (ATE) |
 | `data` | `m.match_data()` | For example `m.get_matches()` after matching with replacement |
-| `vcov` | `"auto"` | `"auto"`: clustered on `subclass` without replacement, on `subclass` and `id` for `get_matches()` output, HC3 otherwise. Also `"cluster"`, `"HC0"` to `"HC3"`, `"const"` |
+| `vcov` | `"auto"` | `"auto"`: CR2 clustered on `subclass` with a t interval (Satterthwaite df) without replacement, two-way HC1 on `subclass` and `id` for `get_matches()` output, HC3 otherwise. `"CR2"`: as `clubSandwich::vcovCR(type = "CR2")` with `linear_contrast()` df. `"cluster"`: HC1 as `sandwich::vcovCL()` with a normal interval (the estimator of MatchIt's vignette). Also `"HC0"` to `"HC3"`, `"const"` |
 | `cluster` | `"subclass"` | Cluster variable(s); several give multiway clustering |
 
 **Returns** `EffectResult` with `estimate`, `std_error`, `statistic`, `p_value`, `conf_low`,
 `conf_high`, `coefficients` (DataFrame), `contrast` (the vector `c`), `n_clusters`,
 `df_resid`, `notes`, and `to_frame()`.
 
-**Errors and warnings.** `ValueError` for a cluster variable with one cluster, no residual
+**Errors and warnings.** `ValueError` for a contrast that is not estimable (a covariate
+collinear with its interaction or with other columns in a way that leaves the effect
+unidentified; the message names the columns), for a cluster variable with one cluster, no residual
 degrees of freedom, or a treatment collinear with the covariates. `UserWarning` (also stored in
 `notes`) for fewer than 20 clusters, leverage-one observations, and a negative or zero contrast
 variance, in which case the standard error, test and interval are `NaN`.

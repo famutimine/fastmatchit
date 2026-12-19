@@ -2,7 +2,49 @@
 
 ## 0.1.6 (2026-12-19)
 
-Changes made in response to a review of the JSS manuscript.
+Changes made in response to two reviews of the JSS manuscript.
+
+Second review:
+
+* **Fixed: infeasible optimal pair matching was reported as optimal.** With antiexact
+  restrictions or infinite distances that violate Hall's condition, the solver dropped rows,
+  priced the rest and reported `optimal` with a zero gap. It now returns the largest possible
+  matching of minimum cost at that size, solved on the complete set of allowed pairs, with the
+  status `optimal (maximum partial matching)`, `n_required`/`n_matched` and a warning.
+  Infeasible constrained full matching is flagged as `infeasible (partial matching returned)`.
+* **Fixed: tie breaking could raise the cost.** The fewest-edge search used edges within the
+  certification tolerance and could replace a zero-cost cover by one costing 1e-10. A
+  secondary design is now accepted only if its cost does not exceed the primary cost beyond
+  rounding, with a retry on exact ties. The secondary search is documented as limited to the
+  candidate graph.
+* **Fixed: dense constrained full matching lost small costs.** The bonus that keeps required
+  slots filled swamped distances of order 2^-60; distances are now normalized first.
+* **Certificates report a lower bound** (`lower_bound` in `solver_info`), and the returned
+  design is checked against it after tie breaking. The search for omitted arcs in constrained
+  full matching is repeated with a larger per-unit limit when filtering arcs already in the
+  graph could hide a violation.
+* **`estimate_effect()` refuses nonestimable contrasts** (checked against the row space of the
+  weighted design before aliased columns are dropped) and adds `vcov="CR2"`: the bias-reduced
+  cluster-robust estimator with Satterthwaite degrees of freedom, as in clubSandwich, which is
+  now the default for matched sets. `vcov="cluster"` keeps the HC1 estimator of MatchIt's
+  vignette. A coverage study (benchmark/inference) motivates the change.
+* **`ratio` is now ignored with a warning** for methods that do not use it, like the other
+  general arguments, as in MatchIt.
+* **Validation ledger:** balance tables compared by row and column name; structure must be
+  available to be "identical"; subclass-companion differences counted; R-side distances for
+  covariate-distance ties (tests/validation/r_ties.R); errors compared by documented condition;
+  the grid and the stored R results must have exactly the same keys.
+* **Stochastic comparison:** 30 seeds; balance rows selected by name (a covariate was dropped
+  in some rows before); the stale cardinality row replaced.
+* **Benchmarks and replication:** the competitor benchmark uses the same protocol for every
+  package (fresh processes, first and steady calls) and its launcher is fixed and tested; the
+  replication driver fails when a worker records a failure or a cell is missing, and its quick
+  mode allows enough time for R's full matching; tables and quoted numbers are generated from
+  the stored results (replication/make_tables.py).
+* **License terms clarified:** files translated from Matching (GPL-3, version 3 only) are
+  GPL-3.0-only; the license expression is `GPL-3.0-or-later AND GPL-3.0-only`.
+
+First review:
 
 * **Fixed: full matching could miss an available optimum.** A fixed per-edge tie-breaking
   penalty of 1e-12 made the result depend on the scale of the distances (with distances

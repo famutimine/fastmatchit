@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Translates quickmatch and scclust (GPL (>= 3)); see docs/PROVENANCE.md.
 """Generalized full matching (method = 'quick'): port of quickmatch / scclust.
 
 Savje, Higgins & Sekhon (2021). Every unit points to its nearest unit of the other

@@ -66,12 +66,15 @@ def test_against_r_on_identical_matched_sets(name, d):
     m, md, ek = matched(name, d)
     r = m.estimate_effect("re78", data=md if CASES[name][1] else None, **ek)
     assert r.estimate == pytest.approx(ref["manual_estimate"], rel=1e-8)
-    assert r.std_error == pytest.approx(ref["manual_se"], rel=1e-7)
+    assert r.std_error == pytest.approx(ref["manual_se"], rel=1e-7 if CASES[name][5] != "CR2" else 2e-6)
     if CASES[name][5] == "CR2":
         assert r.vcov == "CR2"
         assert r.estimate == pytest.approx(ref["cr2_estimate"], rel=1e-8)
-        assert r.std_error == pytest.approx(ref["cr2_se"], rel=1e-7)
-        assert r.df == pytest.approx(ref["cr2_df"], rel=1e-6)
+        # the full-matching ATE design has a weighted cross-product matrix with condition
+        # number about 4e10; two different factorizations in Python agree to 1e-9, and the
+        # largest relative difference from clubSandwich is 8e-7 (both quantities)
+        assert r.std_error == pytest.approx(ref["cr2_se"], rel=2e-6)
+        assert r.df == pytest.approx(ref["cr2_df"], rel=2e-6)
     if "me_estimate" in ref:
         assert r.estimate == pytest.approx(ref["me_estimate"], rel=1e-7)
         assert r.std_error == pytest.approx(ref["me_se"], rel=1e-6)

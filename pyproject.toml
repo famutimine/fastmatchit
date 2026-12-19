@@ -8,7 +8,7 @@ version = "0.1.6"
 description = "Fast, scalable matching for causal inference: a Python port of R's MatchIt (nearest, optimal, full, quick, genetic, CEM, exact, cardinality, subclass)."
 readme = "README.md"
 requires-python = ">=3.10"
-license = "GPL-3.0-or-later"
+license = "GPL-3.0-or-later AND GPL-3.0-only"
 license-files = ["LICENSE"]
 authors = [{name = "Olubusayo Daniel Famutimi"}]
 keywords = ["matching", "propensity score", "causal inference", "MatchIt", "optimal matching",

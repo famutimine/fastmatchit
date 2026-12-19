@@ -50,7 +50,8 @@ METHODS = {
 def simulate(n, seed=2026, p=6, intercept=-1.3, slope=1.0, discrete=False, levels=4):
     rng = np.random.default_rng(seed)
     if discrete:
-        X = rng.binomial(1, 0.5, size=(n, p)).astype(float)    # 64 distinct score values
+        X = rng.binomial(1, 0.5, size=(n, p)).astype(float)    # 64 covariate patterns; with the
+        # 4-level factor in the formula the fitted score takes 256 distinct values
     else:
         X = rng.normal(size=(n, p))
     f = rng.integers(0, levels, n)

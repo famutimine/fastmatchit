@@ -123,6 +123,27 @@ def part1():
         wc = md2.weights[md2.treat == 0]
         print("largest control weight:", round(float(wc.max()), 1),
               "share of ten largest:", round(float(wc.nlargest(10).sum() / wc.sum()), 3))
+        # sensitivity analyses: HC1 (MatchIt's documented estimator), nearest neighbor, and
+        # the replayed full-matching partition returned by version 0.1.5 (same total distance)
+        print("HC1 standard error:", m2.estimate_effect("re78", vcov="cluster"))
+        e1 = m1.estimate_effect("re78")
+        print("1:1 nearest:", round(e1.estimate), round(e1.std_error))
+        from fastmatchit._weights import weights_from_subclass, make_sum_to_n
+        old = pd.read_csv(ROOT / "replication" / "data" / "lalonde_full_v0.1.5_subclass.csv",
+                          index_col=0, dtype={"subclass": str})["subclass"].reindex(lalonde.index)
+        codes = pd.factorize(old, sort=False)[0]
+        t = lalonde["treat"].to_numpy()
+        w_old = make_sum_to_n(weights_from_subclass(codes, t, "ATT"), t)
+        md_old = lalonde.assign(weights=w_old, subclass=codes)
+        cost_old = 0.0
+        x = m2.distance.to_numpy()
+        for sc in np.unique(codes[codes >= 0]):
+            mem = np.nonzero(codes == sc)[0]
+            cost_old += np.abs(x[mem][t[mem] == 1][:, None] - x[mem][t[mem] == 0][None, :]).sum()
+        e_old = m2.estimate_effect("re78", data=md_old)
+        print("version 0.1.5 partition: total distance", round(cost_old, 8),
+              "current", round(m2.solver_info[0]["objective"], 8),
+              "ATT", round(e_old.estimate), "SE", round(e_old.std_error))
     (OUT / "section4_output.txt").write_text(buf.getvalue())
     print(buf.getvalue())
 

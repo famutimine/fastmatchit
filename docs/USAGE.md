@@ -165,16 +165,20 @@ the approach recommended in R MatchIt's "Estimating Effects" vignette:
 2. predict every unit's outcome under treatment and under control, and average the difference
    over the target group of the estimand (treated units for the ATT, control units for the ATC,
    all matched units for the ATE). This is g-computation;
-3. compute robust standard errors: clustered on the matched pair or set (`subclass`) for
-   matching without replacement, HC3 otherwise.
+3. compute robust standard errors: for matching without replacement, the bias-reduced
+   cluster-robust estimator CR2 clustered on the matched pair or set (`subclass`), with a t
+   interval on Satterthwaite degrees of freedom; HC3 otherwise.
+
+A contrast that the data cannot identify (for example a covariate equal to its interaction with
+the treatment in every matched row) is an error rather than an arbitrary number.
 
 ```python
 eff = m.estimate_effect("re78")
 eff
 ```
 
-The result prints a table with the estimate, standard error, z statistic, p-value and 95%
-confidence interval. The same numbers are available as attributes or as a one-row DataFrame:
+The result prints a table with the estimate, standard error, t (CR2) or z statistic, p-value
+and 95% confidence interval. The same numbers are available as attributes or as a one-row DataFrame:
 
 ```python
 eff.estimate, eff.std_error, eff.conf_low, eff.conf_high
@@ -195,11 +199,15 @@ m.estimate_effect("re78", covariates="age + educ + re74 + re75").to_frame()
 m.estimate_effect("re78", vcov="HC3", conf_level=0.90).to_frame()
 ```
 
-`vcov` accepts `"auto"` (default), `"cluster"`, `"HC0"`, `"HC1"`, `"HC2"`, `"HC3"` and
-`"const"`. Cluster-robust standard errors use the HC1 small-sample adjustment, as
-`sandwich::vcovCL()` does in R, and several cluster variables can be given with `cluster=`.
-Estimates and standard errors are identical to R's `lm()` with `sandwich` standard errors
-followed by `marginaleffects::avg_comparisons()`. For R users, the equivalent R code is:
+`vcov` accepts `"auto"` (default), `"CR2"`, `"cluster"`, `"HC0"`, `"HC1"`, `"HC2"`, `"HC3"`
+and `"const"`. `"CR2"` matches `clubSandwich::vcovCR(fit, cluster = md$subclass, type = "CR2")`
+with the degrees of freedom of `clubSandwich::linear_contrast()`. `"cluster"` uses the HC1
+small-sample adjustment of `sandwich::vcovCL()`, the estimator in MatchIt's vignette, and accepts
+several cluster variables with `cluster=`. In a coverage study on fixed full-matching designs
+(benchmark/inference), HC1 intervals covered 75% to 92% of the time at the nominal 95% and CR2
+intervals 95.5% to 99.4%, which is why CR2 is the default. With `vcov="cluster"`, estimates and
+standard errors are identical to R's `lm()` with `sandwich` standard errors followed by
+`marginaleffects::avg_comparisons()`. For R users, the equivalent R code is:
 
 ```text
 fit <- lm(re78 ~ treat * (age + educ + race + married + nodegree + re74 + re75),
@@ -447,14 +455,21 @@ Optimal, full and cardinality matching report how each subproblem was solved:
 ```text
 m = fm.matchit(f, data=lalonde, method="full")
 m.solver_info[0]["status"]       # 'optimal', 'optimal (exact algorithm)', 'optimal (dense)',
-                                 # 'infeasible', 'not certified' or 'time limit'
+                                 # 'optimal (maximum partial matching)', 'infeasible',
+                                 # 'infeasible (partial matching returned)', 'not certified'
+                                 # or 'time limit'
 m.solver_info[0]["tolerance"]    # certificate tolerance (relative to the largest distance)
+m.solver_info[0]["objective"] - m.solver_info[0]["lower_bound"]   # bound on the excess cost
 ```
 
 A result that could not be certified optimal raises `fm.CertificationWarning`; to stop instead,
 turn it into an error with `warnings.simplefilter("error", fm.CertificationWarning)`.
-Misspelled or inapplicable options are errors (`max_contorls=3` gives "Did you mean
-`max_controls`?"); the options used are in `m.options`. The full list of options by method is
+Misspelled options and method-specific options of other methods are errors
+(`max_contorls=3` gives "Did you mean `max_controls`?"); general arguments a method does not
+use are ignored with a warning, as in MatchIt; the options used are in `m.options`. When
+antiexact restrictions or infinite distances make a complete optimal pair matching impossible,
+the result is the largest possible matching of minimum cost, with the status
+`'optimal (maximum partial matching)'` and a warning. The full list of options by method is
 in the [reference manual](https://github.com/famutimine/fastmatchit/blob/main/docs/API.md).
 
 ## 12. Translating R MatchIt code

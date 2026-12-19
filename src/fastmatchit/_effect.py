@@ -191,11 +191,17 @@ def _cr2(X, w, resid, codes, G, c, return_p=False):
     the adjustment is A_g = B_g^(-1/2) (pseudo-inverse square root when singular) and
     V = M sum_g X_g'W_g A_g e_g e_g' A_g W_g X_g M. Returns (V, df[, p]) where p stacks
     p_g = A_g W_g X_g M c, so that c'Vc = sum_g (p_g' e_g)^2."""
+    from scipy.linalg import cho_factor, cho_solve, solve_triangular
     n, k = X.shape
-    M = np.linalg.inv(_cross(X, w))
-    Q = _cross(X, w * w)
-    MQM = M @ Q @ M
-    Mc = M @ c
+    A = _cross(X, w)
+    # work with Z = X R^-1 (R'R = X'WX, Cholesky), which avoids forming the inverse:
+    # X_g M X_g' = Z_g Z_g' and X_g M Q M X_g' = Z_g (Z'W^2 Z) Z_g'
+    R = np.linalg.cholesky(A).T
+    Rinv = solve_triangular(R, np.eye(k), lower=False)
+    M = Rinv @ Rinv.T
+    ZW2Z = _cross(X @ Rinv, w * w) if n * k <= _LARGE else Rinv.T @ _cross(X, w * w) @ Rinv
+    MQM = Rinv @ ZW2Z @ Rinv.T
+    Mc = cho_solve(cho_factor(A), c)
     order = np.argsort(codes, kind="stable")
     sizes = np.bincount(codes, minlength=G)
     starts = np.r_[0, np.cumsum(sizes)[:-1]]
@@ -212,9 +218,10 @@ def _cr2(X, w, resid, codes, G, c, return_p=False):
         Xg = X[idx]                                                   # (m, ng, k)
         wg = w[idx]
         eg = resid[idx]
-        T = np.einsum("mik,kl,mjl->mij", Xg, M, Xg)
+        Zg = Xg @ Rinv
+        T = np.einsum("mik,mjk->mij", Zg, Zg)
         Bg = (np.eye(ng)[None] - T * wg[:, None, :] - wg[:, :, None] * T
-              + np.einsum("mik,kl,mjl->mij", Xg, MQM, Xg))
+              + np.einsum("mik,kl,mjl->mij", Zg, ZW2Z, Zg))
         Bg = (Bg + np.transpose(Bg, (0, 2, 1))) / 2
         lam, U = np.linalg.eigh(Bg)
         tiny = 1e-12 * max(1.0, float(np.abs(lam).max()))
