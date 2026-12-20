@@ -11,8 +11,9 @@ for (p in names(want)) {
   if (!requireNamespace(p, quietly = TRUE)) {
     cat(sprintf("%-16s MISSING\n", p)); missing <- c(missing, p); next
   }
-  v <- as.character(packageVersion(p))
-  note <- if (is.na(want[[p]]) || v == want[[p]]) "" else sprintf("(paper: %s)", want[[p]])
+  v <- packageDescription(p)$Version
+  same <- is.na(want[[p]]) || packageVersion(p) == package_version(want[[p]])
+  note <- if (same) "" else sprintf("(paper: %s)", want[[p]])
   cat(sprintf("%-16s %-10s %s\n", p, v, note))
 }
 if (length(missing)) {
