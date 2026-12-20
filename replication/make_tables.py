@@ -482,7 +482,10 @@ $n$ & Package & First (s) & Steady (s) & Treated & Controls & Largest & Weights 
 propensity score at each package's defaults (Appendix~\ref{{app:pylibs}}), with the same protocol
 for every package: three fresh processes per cell, the first call and up to two later calls
 timed in each, medians over processes. Versions: {vers}. ``Same up to scale'': the same matched
-units with weights proportional within groups. The packages differ in score model details,
+units with weights proportional within groups. At 100{{,}}000 units \pkg{{cohortmatch}} refused the
+dense computation, which it estimated at 16~GB, above its default limit of 4~GB, and \pkg{{psmpy}}
+failed to allocate a 14.9~GiB array; a blank steady time means that the first call exceeded the
+60-second budget for repeated calls. The packages differ in score model details,
 ordering, calipers and weights, so the table compares workflows, not algorithms, and does not
 rank the packages.}}
 \end{{table}}
