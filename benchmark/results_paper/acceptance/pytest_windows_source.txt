@@ -1,33 +1,10 @@
 ........................................................................ [ 14%]
 ........................................................................ [ 28%]
 ........................................................................ [ 42%]
-......F................................................................. [ 57%]
+........................................................................ [ 57%]
 ........................................................................ [ 71%]
 ........................................................................ [ 85%]
 .......................................................................  [100%]
-================================== FAILURES ===================================
-______________ test_generated_tables_match_the_committed_copies _______________
-
-tmp_path = WindowsPath('C:/Users/famut/conda_tmp/pytest-of-famut/pytest-11/test_generated_tables_match_th0')
-
-    @pytest.mark.skipif(not STORED.exists(), reason="stored results are in the repository archive, "
-                        "not in the source distribution")
-    def test_generated_tables_match_the_committed_copies(tmp_path):
-        r = subprocess.run([sys.executable, str(ROOT / "replication" / "make_tables.py"), str(tmp_path)],
-                           capture_output=True, text=True)
-        assert r.returncode == 0, r.stderr[-2000:]
-        ref = ROOT / "replication" / "tables"
-        names = sorted(p.name for p in ref.iterdir())
-        assert names == sorted(p.name for p in tmp_path.iterdir())
-        for name in names:
->           assert (tmp_path / name).read_bytes() == (ref / name).read_bytes(), name
-E           AssertionError: cardinality_sizes.csv
-E           assert b'dataset,tol...ror,error\r\n' == b'dataset,tol...error,error\n'
-E             
-E             At index 32 diff: b'\r' != b'\n'
-E             Use -v to get more diff
-
-tests\test_tables.py:24: AssertionError
 ============================== warnings summary ===============================
 tests/test_effect.py::test_against_r_on_identical_matched_sets[full_ate_cr2]
 tests/test_effect.py::test_ate_full_and_subclass
@@ -52,6 +29,4 @@ tests/test_parity.py::test_weights_and_balance_match_r[nearest_atc]
     warnings.warn(f"fewer {tc[1]} units than {tc[0]} units; not all {tc[0]} units will get a match",
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-=========================== short test summary info ===========================
-FAILED tests/test_tables.py::test_generated_tables_match_the_committed_copies
-1 failed, 502 passed, 7 warnings in 319.85s (0:05:19)
+503 passed, 7 warnings in 221.22s (0:03:41)
