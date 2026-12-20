@@ -1,11 +1,12 @@
 """Nearest-neighbor matching driver (method = 'nearest')."""
 from __future__ import annotations
 
+from ._threads import workers as _workers
 import warnings
 import numpy as np
 
 from . import _nn_kernels as K
-from ._nn_kernels import kd_resolve as K_resolve
+from ._nn_kernels import kd_resolve as K_resolve, kd_choose as _kd_choose, kd_commit as _kd_commit
 from ._weights import weights_from_mm, weights_from_subclass, subclass_from_mm
 
 INT_MAX = 2 ** 31 - 1
@@ -117,8 +118,13 @@ def nn_match(t01, eligible, ratio, reuse_max, m_order, *, distance=None, mahcovs
     if (use_mah and m_order not in ("closest", "farthest") and unit_id is None
             and not reuse_unlimited and (ps_caliper is None)
             and float(nf) * float((t01 == 0).sum()) > KD_THRESHOLD and mahcovs.shape[1] <= 30):
-        return nn_match_kdtree(t01, eligible, ratio, reuse_max, ord_,
-                               np.ascontiguousarray(mahcovs, np.float64), strata, A, C, cw)
+        Mk = np.ascontiguousarray(mahcovs, np.float64)
+        mvk, _ = _match_var(Mk, cov_cal_mat, cov_cal_w)
+        gk = np.lexsort((mvk, strata))
+        gposk = np.empty(n, np.int64)
+        gposk[gk] = np.arange(n)
+        return nn_match_kdtree(t01, eligible, ratio, reuse_max, ord_, Mk, strata, A, C, cw,
+                               gpos=gposk)
     ps = np.zeros(n) if distance is None else np.asarray(distance, float)
     has_ps_cal = False
     ps_cal = 0.0
@@ -176,7 +182,8 @@ def nn_match(t01, eligible, ratio, reuse_max, m_order, *, distance=None, mahcovs
     return mm, focal_idx
 
 
-def nn_match_kdtree(t01, eligible, ratio, reuse_max, ord_, M, strata, A, C, cw, window=65536):
+def nn_match_kdtree(t01, eligible, ratio, reuse_max, ord_, M, strata, A, C, cw, window=65536,
+                    gpos=None):
     """Greedy NN matching (multivariate) accelerated with KD-trees; exact greedy semantics
     (each focal unit, in order, takes its nearest still-available control).
 
@@ -219,40 +226,43 @@ def nn_match_kdtree(t01, eligible, ratio, reuse_max, ord_, M, strata, A, C, cw, 
                 end = min(len(ord_s), pos + window)
                 rows = focal_idx[ord_s[pos:end]]
                 k = min(K, n_tree)
-                _, ii = tree.query(M[rows], k=k, workers=-1)
+                _, ii = tree.query(M[rows], k=k, workers=_workers())
                 ii = np.asarray(ii).reshape(len(rows), -1)
                 cand = np.where(ii < n_tree, avail[np.clip(ii, 0, n_tree - 1)], -1).astype(np.int64)
                 complete = np.full(len(rows), k >= n_tree)
                 while pos < end and n_elig > 0:
                     new_pos, n_elig = K_resolve(pos, end, ord_s, focal_idx, ratio, r,
                                                 cand[pos - (end - len(rows)):], complete[pos - (end - len(rows)):],
-                                                eligible, tm, allowed, is_ctrl, mm, filled, A, C, cw, n_elig)
+                                                eligible, tm, allowed, is_ctrl, mm, filled, A, C, cw, n_elig,
+                                                M, gpos)
                     pos = new_pos
                     if pos >= end:
                         break
-                    # unit at `pos` exhausted its list: rebuild if many controls were used,
-                    # then fetch a deeper list for this one unit
+                    # unit at `pos` exhausted its list (or ties may continue past it):
+                    # rebuild if many controls were used, then resolve this unit with a
+                    # list deep enough to hold every candidate tied with the winner
                     if n_elig < 0.75 * n_tree:
                         avail = ctrl_s[eligible[ctrl_s]]
                         tree = cKDTree(M[avail])
                         n_tree = len(avail)
                         break  # re-query the window from `pos` with the fresh tree
-                    i = focal_idx[ord_s[pos]]
+                    t = ord_s[pos]
+                    i = focal_idx[t]
                     kk = min(n_tree, 4 * k)
                     while True:
-                        _, jj = tree.query(M[i], k=kk)
+                        _, jj = tree.query(M[i], k=kk, workers=1)
                         jj = np.atleast_1d(jj)
                         jj = jj[jj < n_tree]
-                        cu = avail[jj]
-                        ok = eligible[cu]
-                        if ok.any() or kk >= n_tree:
+                        cu = avail[jj].astype(np.int64)
+                        found, bd, last = _kd_choose(i, t, cu, M, gpos, eligible, mm, filled, A, C, cw)
+                        if kk >= n_tree or (found >= 0 and last > bd):
                             break
                         kk = min(n_tree, kk * 4)
-                    row = np.full(cand.shape[1], -1, np.int64)
-                    sel = cu[ok][:cand.shape[1]]
-                    row[:len(sel)] = sel
-                    cand[pos - (end - len(rows))] = row
-                    complete[pos - (end - len(rows))] = kk >= n_tree and len(cu[ok]) <= cand.shape[1]
+                    if found >= 0:
+                        n_elig = _kd_commit(t, i, found, mm, filled, tm, allowed, eligible, n_elig)
+                    elif r == 1:
+                        eligible[i] = False
+                    pos += 1
     return mm, focal_idx
 
 

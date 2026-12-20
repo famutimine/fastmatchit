@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Translates the genetic search of GenMatch from the R package Matching (GPL-3); see docs/PROVENANCE.md.
 """Genetic matching (method = 'genetic'), after Diamond & Sekhon's GenMatch.
 
 A genetic algorithm searches covariate weights W (diagonal, in [min_weight, max_weight])

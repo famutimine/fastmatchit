@@ -1,27 +1,29 @@
 """Replication script for "fastmatchit: Fast and Scalable Matching for Causal
 Inference in Python".
 
-Reproduces the tables and figures of the paper in about an hour on a 6-core desktop:
-
-  Part 1  Section 4 (Illustration): the code of the paper on the Lalonde data, with its
+  Part 1  Section 4 (Illustration): the code of the paper on the LaLonde data, with its
           printed output and Figures 1 and 2.
-  Part 2  Agreement with R MatchIt over 230 configurations on 5 datasets, using the stored
-          R reference results (Section 5, Table 2). With --run-r, the reference results are
-          first rebuilt with the R installed on this machine.
-  Part 3  Speed against R MatchIt on simulated data with 1,000 to 100,000 units, one run per
-          cell, 15-minute limit per run (Section 6, Table 3 and Figure 3). Needs R with
-          MatchIt and optmatch; without R only fastmatchit is timed.
-  Part 4  fastmatchit on 1,000,000 units, all methods (Table 3, fastmatchit column).
+  Part 2  Agreement with R MatchIt: the case ledger over 250 configurations on 5 datasets,
+          from the stored R reference results (Section 5, Table 2), and the test suite that
+          enforces it. With --run-r the R references are rebuilt first.
+  Part 3  Solver, tie, thread, GLM and effect-estimation tests (Sections 3 and 5) and the
+          coverage study of Table 4 (2,000 outcome vectors per design with --quick).
+  Part 4  Speed against R MatchIt on simulated data, 1,000 to 100,000 units (Table 5 and
+          Figure 3 up to 100,000 units). Needs R with MatchIt and optmatch; without R only
+          fastmatchit is timed.
+  Part 5  fastmatchit alone at the largest size of Table 5 (1,000,000 units).
 
-Usage (from the repository root, after `pip install -e .`):
-    python replication/replication.py              # parts 1, 2 and 4, and part 3 if R is found
-    python replication/replication.py --run-r      # also rebuild the R references (part 2)
-    python replication/replication.py --quick      # smaller sizes, for a check in minutes
+Usage (from the repository root):
+    pip install -r replication/requirements-replication.txt
+    python replication/replication.py                 # all parts (about 1.5 hours with R)
+    python replication/replication.py --quick         # smaller sizes, about 30 minutes
+    python replication/replication.py --tables-only   # tables, quoted numbers and Figure 3
+                                                      # from the stored results
+    python replication/replication.py --parts 1 2     # selected parts
 
-Outputs are written to replication/output/. The full benchmark reported in the paper (up to
-22 million units, three repeats, R runs without time limit) is in benchmark/ (see
-benchmark/REPRODUCE.md), together with the 22-million-unit test (Table 4) and the
-comparison with other Python packages (Table 5); it takes several hours, mostly waiting for R.
+Outputs go to replication/output/. The script stops with a nonzero exit code when any part
+fails, and lists the failures. The full benchmark (all sizes, the 22-million-unit test, the
+data regimes and the comparison with other Python packages) is in benchmark/REPRODUCE.md.
 """
 import argparse
 import json
@@ -31,18 +33,34 @@ import shutil
 import subprocess
 import sys
 import time
-import warnings
 
 import numpy as np
 import pandas as pd
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "replication" / "output"
+STORED = ROOT / "benchmark" / "results_paper"
 SEED = 2026
+FAILURES = []
 
 
 def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def fail(part, msg):
+    FAILURES.append(f"{part}: {msg}")
+    log(f"FAILED {part}: {msg}")
+
+
+def run(part, cmd, logfile):
+    """Run a command, keep its output and error stream, record a failure on nonzero exit."""
+    log("  " + " ".join(str(c) for c in cmd))
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True)
+    (OUT / logfile).write_text(r.stdout + "\n--- stderr ---\n" + r.stderr)
+    if r.returncode != 0:
+        fail(part, f"exit code {r.returncode}; see {logfile}")
+    return r
 
 
 def find_rscript():
@@ -63,7 +81,7 @@ def part1():
     import matplotlib
     matplotlib.use("Agg")
     import fastmatchit as fm
-    log("Part 1: Lalonde example (Section 4, Figures 1 and 2)")
+    log("Part 1: LaLonde example (Section 4, Figures 1 and 2)")
     pd.set_option("display.width", 78)
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -82,10 +100,10 @@ def part1():
         s2 = m2.summary()
         print(s2.sum_matched[cols].round(3))
         print(s2.nn)
+        print(m2.solver_info[0]["status"])
         s2.plot().savefig(OUT / "figure1_love_plot.pdf", bbox_inches="tight")
         m2.plot(type="density", which_xs=["age", "married", "re75"],
-                figsize=(6, 6)).savefig(
-            OUT / "figure2_density.pdf", bbox_inches="tight")
+                figsize=(6, 6)).savefig(OUT / "figure2_density.pdf", bbox_inches="tight")
         print(m2.estimate_effect("re78"))
         md = m2.match_data()
         print(md[["treat", "re78", "distance", "weights", "subclass"]].head(4))
@@ -93,7 +111,41 @@ def part1():
                         distance="mahalanobis", exact=["married"],
                         caliper={"age": 0.25}, std_caliper=True)
         print(m3)
-        print(m3.summary(un=False).nn)
+        print(m3.summary(un=False).nn.loc[["Matched", "Unmatched"]])
+        try:
+            fm.matchit(f, data=lalonde, method="full", max_contorls=3)
+        except TypeError as e:
+            print(f"TypeError: {e}")
+        # Section 4.4: design checks mentioned in the text
+        m4 = fm.matchit(f, data=lalonde, method="full", estimand="ATT", caliper=0.1)
+        e4 = m4.estimate_effect("re78")
+        print("full matching, caliper 0.1:", round(e4.estimate), round(e4.std_error),
+              int(((m4.weights > 0) & (m4.treat == 1)).sum()), "treated retained")
+        md2 = m2.match_data()
+        wc = md2.weights[md2.treat == 0]
+        print("largest control weight:", round(float(wc.max()), 1),
+              "share of ten largest:", round(float(wc.nlargest(10).sum() / wc.sum()), 3))
+        # sensitivity analyses: HC1 (MatchIt's documented estimator), nearest neighbor, and
+        # the replayed full-matching partition returned by version 0.1.5 (same total distance)
+        print("HC1 standard error:", m2.estimate_effect("re78", vcov="cluster"))
+        e1 = m1.estimate_effect("re78")
+        print("1:1 nearest:", round(e1.estimate), round(e1.std_error))
+        from fastmatchit._weights import weights_from_subclass, make_sum_to_n
+        old = pd.read_csv(ROOT / "replication" / "data" / "lalonde_full_v0.1.5_subclass.csv",
+                          index_col=0, dtype={"subclass": str})["subclass"].reindex(lalonde.index)
+        codes = pd.factorize(old, sort=False)[0]
+        t = lalonde["treat"].to_numpy()
+        w_old = make_sum_to_n(weights_from_subclass(codes, t, "ATT"), t)
+        md_old = lalonde.assign(weights=w_old, subclass=codes)
+        cost_old = 0.0
+        x = m2.distance.to_numpy()
+        for sc in np.unique(codes[codes >= 0]):
+            mem = np.nonzero(codes == sc)[0]
+            cost_old += np.abs(x[mem][t[mem] == 1][:, None] - x[mem][t[mem] == 0][None, :]).sum()
+        e_old = m2.estimate_effect("re78", data=md_old)
+        print("version 0.1.5 partition: total distance", round(cost_old, 8),
+              "current", round(m2.solver_info[0]["objective"], 8),
+              "ATT", round(e_old.estimate), "SE", round(e_old.std_error))
     (OUT / "section4_output.txt").write_text(buf.getvalue())
     print(buf.getvalue())
 
@@ -101,130 +153,175 @@ def part1():
 # --------------------------------------------------------------------------- part 2
 
 def part2(run_r):
-    log("Part 2: agreement with R MatchIt (230 configurations)")
+    log("Part 2: agreement with R MatchIt (Section 5, Table 2)")
     if run_r:
         rs = find_rscript()
         if not rs:
-            log("  Rscript not found; using the stored reference results")
-        else:
-            subprocess.run([sys.executable, str(ROOT / "tests" / "validation" / "make_reference.py"), rs],
-                           check=True)
-    r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                        str(ROOT / "tests" / "test_validation.py"), "-rA"],
-                       capture_output=True, text=True)
-    (OUT / "table2_validation_log.txt").write_text(r.stdout[-200000:])
-    sys.path.insert(0, str(ROOT / "tests" / "validation"))
-    sys.path.insert(0, str(ROOT / "tests"))
-    import test_validation as tv
-    import fastmatchit as fm
-    rows = []
-    for ds, cfg in tv.CASES:
-        ref = tv.REF[ds][cfg["name"]]
-        status = ("failed" if f"FAILED tests/test_validation.py::test_against_r[{ds}-{cfg['name']}]"
-                  in r.stdout else "passed")
-        if "error" in ref:
-            rows.append(dict(dataset=ds, configuration=cfg["name"], method=cfg["method"],
-                             outcome="both error", units_differing=None, distance_ratio=None,
-                             result=status))
-            continue
-        d = tv.data(ds)
-        formula = cfg["formula"] or tv.DATASETS[ds]["formula"]
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            m = fm.matchit(formula, data=d, method=cfg["method"], **cfg["py"])
-        rw = np.array([np.nan if v is None else v for v in ref["weights"]], float)
-        diff = int((np.abs(m.weights.to_numpy() - rw) > 1e-8).sum())
-        ratio = None
-        if diff == 0:
-            outcome = "identical weights"
-        elif cfg["check"] == "cost":
-            t = m.treat.to_numpy()
-            x = np.asarray(ref["distance"], float) if "distance" in ref else m.distance.to_numpy()
-            rsub = np.array([-1 if v is None else v - 1 for v in ref["subclass"]], int)
-            a_, b_ = tv._cost(np.asarray(m.subclass.cat.codes), x, t), tv._cost(rsub, x, t)
-            ratio = a_ / b_ if b_ > 0 else 1.0
-            outcome = "same distance" if abs(a_ - b_) <= 1e-9 * max(1.0, b_) else \
-                ("lower distance" if a_ < b_ else "higher distance")
-        else:
-            outcome = "tied distances"
-        rows.append(dict(dataset=ds, configuration=cfg["name"], method=cfg["method"],
-                         outcome=outcome, units_differing=diff, distance_ratio=ratio,
-                         result=status))
-    t = pd.DataFrame(rows)
-    t.to_csv(OUT / "table2_validation.csv", index=False)
-    summ = pd.crosstab(t["method"], t["outcome"], margins=True, margins_name="Total")
-    summ.to_csv(OUT / "table2_validation_summary.csv")
-    print(summ)
-    print(t["result"].value_counts())
+            fail("part 2", "--run-r given but Rscript not found")
+            return
+        run("part 2", [sys.executable, ROOT / "tests" / "validation" / "make_reference.py", rs],
+            "part2_make_reference_log.txt")
+    r = run("part 2", [sys.executable, ROOT / "tests" / "validation" / "ledger.py", OUT / "table2"],
+            "part2_ledger_log.txt")
+    if r.returncode == 0:
+        led = pd.read_csv(OUT / "table2" / "validation_ledger.csv")
+        print(pd.read_csv(OUT / "table2" / "validation_summary.csv").to_string(index=False))
+        bad = led[led.category.isin(["higher total distance", "error mismatch"])]
+        if len(bad):
+            fail("part 2", f"{len(bad)} cases worse than R or with mismatched errors")
+    run("part 2", [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                   ROOT / "tests" / "test_validation.py"], "part2_pytest_log.txt")
+    log("Part 2b: genetic and cardinality matching over seeds and tolerances (Table 3)")
+    cmd = [sys.executable, ROOT / "tests" / "validation" / "stochastic.py", OUT / "table3"]
+    if run_r:
+        cmd.append(find_rscript())
+    run("part 2", cmd, "part2_stochastic_log.txt")
 
 
 # --------------------------------------------------------------------------- part 3
 
-def part3(sizes, timeout):
-    log(f"Part 3: speed against R MatchIt, sizes {sizes}")
-    bench = ROOT / "benchmark"
-    rs = find_rscript()
-    cmd = [sys.executable, str(bench / "run_benchmark.py"), "--sizes", *map(str, sizes),
-           "--repeats", "1", "--timeout", str(timeout)]
-    cmd += ["--rscript", rs] if rs else ["--skip-r"]
-    subprocess.run(cmd, check=True)
-    for f in ("results.md", "results.csv", "speed.png", "speed.pdf", "environment.json"):
-        if (bench / "results" / f).exists():
-            shutil.copy(bench / "results" / f, OUT / f"table3_figure3_{f}")
+def part3(reps=10000):
+    log("Part 3: solver, tie, thread, GLM, effect and replication-driver tests")
+    tests = ["test_solver.py", "test_ties.py", "test_threads.py", "test_glm.py",
+             "test_effect.py", "test_parity.py", "test_formula_dot.py", "test_docs.py",
+             "test_replication.py"]
+    run("part 3", [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                   *[ROOT / "tests" / t for t in tests]], "part3_pytest_log.txt")
+    log(f"Part 3b: coverage of effect intervals on fixed matched designs (Table 4), {reps} draws")
+    run("part 3", [sys.executable, ROOT / "benchmark" / "inference" / "effect_coverage.py",
+                   OUT / "table4", "--reps", reps], "part3_coverage_log.txt")
 
 
 # --------------------------------------------------------------------------- part 4
 
-def part4(n):
-    log(f"Part 4: fastmatchit on {n:,} units")
-    import fastmatchit as fm
-    sys.path.insert(0, str(ROOT / "benchmark"))
-    from make_data import simulate
-    spec = json.loads((ROOT / "benchmark" / "methods.json").read_text())
-    warm = simulate(3000, seed=1)
-    warm["cat"] = warm["cat"].astype("category")
-    d = simulate(n, seed=SEED)
-    d["cat"] = d["cat"].astype("category")
+def part4(sizes, timeout, repeats):
+    log(f"Part 4: speed against R MatchIt, sizes {sizes}")
+    bench = ROOT / "benchmark"
+    rs = find_rscript()
+    res = OUT / "table5"
+    cmd = [sys.executable, bench / "run_benchmark.py", "--sizes", *sizes, "--threads", "1",
+           "--repeats", repeats, "--timeout", timeout, "--results", res]
+    cmd += ["--rscript", rs] if rs else ["--skip-r"]
+    run("part 4", cmd, "part4_benchmark_log.txt")
+    # a worker can fail inside a successful driver run: check every recorded cell
+    f = res / "results.csv"
+    if not f.exists():
+        fail("part 4", "results.csv was not written")
+        return
+    df = pd.read_csv(f)
+    expected = {(int(n), k) for n in sizes for k in json.loads(
+        (bench / "methods.json").read_text())["methods"]}
+    got = {(int(n), k) for n, k in zip(df["n"], df["method"])}
+    if expected != got:
+        fail("part 4", f"cells missing from results.csv: {sorted(expected - got)[:10]}")
+    for _, r in df.iterrows():
+        for side, col in (("Python", "py_status"), ("R", "r_status")):
+            st = str(r.get(col, ""))
+            if col == "r_status" and not rs:
+                continue
+            if st == "ok":
+                continue
+            # documented outcome: MatchIt's optimal and full matching allocate a dense distance
+            # matrix and run out of memory at 100,000 units on a 16 GB computer (Section 6)
+            if side == "R" and st.startswith("out of memory") and int(r["n"]) >= 100_000 \
+                    and str(r["method"]).startswith(("optimal", "full")):
+                log(f"  expected: R n={int(r['n'])} {r['method']}: {st}")
+                continue
+            fail("part 4", f"{side} n={int(r['n'])} {r['method']}: {st}")
+
+
+# --------------------------------------------------------------------------- part 5
+
+def part5(n):
+    log(f"Part 5: fastmatchit on {n:,} units")
+    bench = ROOT / "benchmark"
+    run("part 5", [sys.executable, bench / "make_data.py", bench / "data_v2", n], "part5_data_log.txt")
+    spec = json.loads((bench / "methods.json").read_text())
     rows = []
-    for key, s in spec["methods"].items():
-        kw = {k: v for k, v in s["py"].items() if not k.startswith("_")}
-        fm.matchit(spec["formula"], data=warm, **kw).summary()          # compile, not timed
-        t0 = time.perf_counter()
-        m = fm.matchit(spec["formula"], data=d, **kw)
-        el = time.perf_counter() - t0
-        if s["py"].get("_summary"):
-            t0 = time.perf_counter()
-            m.summary()
-            el = time.perf_counter() - t0
-        rows.append(dict(method=key, seconds=round(el, 3), matched=int((m.weights > 0).sum())))
-        log(f"  {key:16s} {el:8.2f} s")
-    pd.DataFrame(rows).to_csv(OUT / "table3_fastmatchit_one_million.csv", index=False)
+    for key in spec["methods"]:
+        out = OUT / f"part5_{key}_{n}.json"
+        r = run("part 5", [sys.executable, bench / "bench_py.py", bench / "data_v2" / f"sim_{n}.csv",
+                           key, out, 2], f"part5_{key}_log.txt")
+        if r.returncode == 0:
+            o = json.loads(out.read_text())
+            rows.append(dict(method=key, first_seconds=o["first_seconds"],
+                             steady_seconds=float(np.median(o["steady_seconds"])),
+                             cpu_over_wall=o["first_cpu"] / o["first_seconds"],
+                             matched=o["n_matched"]))
+            out.unlink()
+            log(f"  {key:24s} first {rows[-1]['first_seconds']:8.2f} s, "
+                f"steady {rows[-1]['steady_seconds']:8.2f} s")
+    pd.DataFrame(rows).to_csv(OUT / f"table5_fastmatchit_n{n}.csv", index=False)
+
+
+# --------------------------------------------------------------------------- stored results
+
+def tables_only():
+    """Tables 2 to 8, the numbers quoted in the text and Figure 3 from the stored results in
+    benchmark/results_paper (LaTeX fragments in output/tables, data files beside them)."""
+    log("Tables, quoted numbers and Figure 3 from stored results")
+    sys.path.insert(0, str(ROOT / "benchmark"))
+    from plot_paper_figure import draw
+    draw(STORED, OUT / "figure3_speed.pdf")
+    run("tables", [sys.executable, ROOT / "replication" / "make_tables.py", OUT / "tables",
+                   "--stored", STORED], "tables_log.txt")
+    for name, sub in [("table2_ledger_windows", "validation/windows/validation_ledger.csv"),
+                      ("table2_summary_windows", "validation/windows/validation_summary.csv"),
+                      ("table2_ledger_linux", "validation/linux/validation_ledger.csv"),
+                      ("table2_summary_linux", "validation/linux/validation_summary.csv"),
+                      ("table3_stochastic_python", "stochastic/stochastic_python.csv"),
+                      ("table3_stochastic_r", "stochastic/stochastic_r.csv"),
+                      ("table4_coverage", "inference/coverage.csv"),
+                      ("table5_one_thread", "main_1thread/results.csv"),
+                      ("table5_all_threads", "main_mt/results.csv"),
+                      ("table5_cold_start", "cold_start/cold_start.csv"),
+                      ("table6_22M", "big/results_big.csv"),
+                      ("table6_22M_effect_rerun", "big/results_effect.csv"),
+                      ("table7_regimes", "regimes/regimes.csv"),
+                      ("table8_pylibs", "pylibs/results.csv")]:
+        f = STORED / sub
+        if f.exists():
+            shutil.copy(f, OUT / f"{name}.csv")
+        else:
+            fail("tables", f"missing stored file {sub}")
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run-r", action="store_true", help="rebuild R references in part 2")
-    ap.add_argument("--quick", action="store_true", help="small sizes, minutes instead of an hour")
-    ap.add_argument("--parts", nargs="+", type=int, default=[1, 2, 3, 4])
+    ap.add_argument("--run-r", action="store_true", help="rebuild the R references in part 2")
+    ap.add_argument("--quick", action="store_true", help="smaller sizes, minutes instead of hours")
+    ap.add_argument("--tables-only", action="store_true", help="only rebuild tables and Figure 3")
+    ap.add_argument("--parts", nargs="+", type=int, default=[1, 2, 3, 4, 5])
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    warnings.simplefilter("ignore")
     import fastmatchit
     info = dict(python=sys.version.split()[0], platform=platform.platform(),
                 fastmatchit=fastmatchit.__version__, numpy=np.__version__, pandas=pd.__version__,
                 started=time.strftime("%Y-%m-%d %H:%M"))
     t0 = time.time()
-    if 1 in a.parts:
-        part1()
-    if 2 in a.parts:
-        part2(a.run_r)
-    if 3 in a.parts:
-        part3([1000, 10000] if a.quick else [1000, 10000, 100000], 120 if a.quick else 900)
-    if 4 in a.parts:
-        part4(100_000 if a.quick else 1_000_000)
+    if a.tables_only:
+        tables_only()
+    else:
+        if 1 in a.parts:
+            part1()
+        if 2 in a.parts:
+            part2(a.run_r)
+        if 3 in a.parts:
+            part3(2000 if a.quick else 10000)
+        if 4 in a.parts:
+            # R's full matching at 10,000 units takes about 140 s per call; a process makes a
+            # first call and up to two steady calls, so the limit allows for all three
+            part4([1000, 10000] if a.quick else [1000, 10000, 100000],
+                  900 if a.quick else 1800, 1 if a.quick else 3)
+        if 5 in a.parts:
+            part5(100_000 if a.quick else 1_000_000)
     info["minutes"] = round((time.time() - t0) / 60, 1)
+    info["failures"] = FAILURES
     (OUT / "session_info.json").write_text(json.dumps(info, indent=1))
-    log(f"Done in {info['minutes']} minutes. Outputs in {OUT}")
+    if FAILURES:
+        log("FAILURES:\n  " + "\n  ".join(FAILURES))
+        sys.exit(1)
+    log(f"Done in {info['minutes']} minutes, no failures. Outputs in {OUT}")
 
 
 if __name__ == "__main__":

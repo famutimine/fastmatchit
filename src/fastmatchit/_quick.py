@@ -1,6 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Translates quickmatch and scclust (GPL (>= 3)); see docs/PROVENANCE.md.
 """Generalized full matching (method = 'quick'): port of quickmatch / scclust.
 
-Sävje, Higgins & Sekhon (2021). Every unit points to its nearest unit of the other
+Savje, Higgins & Sekhon (2021). Every unit points to its nearest unit of the other
 treatment group (a nearest-neighbour digraph); seeds with disjoint neighbourhoods are
 chosen with scclust's "inwards updating" rule (bucket-sorted by in-degree, updated as
 seeds are picked); each seed plus its neighbour forms a subclass; remaining units join
@@ -8,6 +10,7 @@ the subclass of their nearest seed. O(n log n) overall.
 """
 from __future__ import annotations
 
+from ._threads import workers as _workers
 import numpy as np
 from numba import njit
 from scipy.spatial import cKDTree
@@ -102,7 +105,7 @@ def _nearest_in(Q, T, ids_T):
         use_r = dr < dl
         idx = np.where(use_r, pr, pl)
         return np.minimum(dl, dr), ids_T[o[idx]]
-    d, i = cKDTree(T).query(Q, k=1, workers=-1)
+    d, i = cKDTree(T).query(Q, k=1, workers=_workers())
     return d, ids_T[i]
 
 

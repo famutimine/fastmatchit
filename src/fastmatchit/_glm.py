@@ -141,6 +141,7 @@ def glm_binomial(X, y, weights=None, link="logit", maxit=25, epsilon=1e-8, colum
     dev_old = _binom_dev(y, mu, w)
     beta = np.zeros(p)
     converged = False
+    ill = None
     it = 0
     for it in range(1, maxit + 1):
         mue = L.mu_eta(eta)
@@ -152,16 +153,28 @@ def glm_binomial(X, y, weights=None, link="logit", maxit=25, epsilon=1e-8, colum
         z[good] = eta[good] + (y[good] - mu[good]) / mue[good]
         if n * p <= 5_000_000:
             ww = np.sqrt(ww2[good])
-            beta_new = _wls(Xs[good] * ww[:, None], z[good] * ww)
+            Xw_ = Xs[good] * ww[:, None]
+            if ill is None:
+                ill = _ill_conditioned(Xw_.T @ Xw_)
+            # normal equations square the condition number: use an orthogonal solve when
+            # the weighted design is ill conditioned (QR-like accuracy, as R's glm.fit)
+            beta_new = _lstsq(Xw_, z[good] * ww) if ill else _wls(Xw_, z[good] * ww)
+            del Xw_
         else:
             A, b = _xtwx(Xs, ww2, z)
-            beta_new = _solve_normal(A, b)
+            if ill is None:
+                ill = _ill_conditioned(A)
+            beta_new = _tsqr_solve(Xs, np.sqrt(ww2), z) if ill else _solve_normal(A, b)
         del z
         eta_new = _rowwise_dot(Xs, beta_new)
         mu_new = L.linkinv(eta_new)
         dev = _binom_dev(y, mu_new, w)
         # step halving for non-finite deviance or invalid mu
         halv = 0
+        if it == 1 and (not np.isfinite(dev) or not L.valid_mu(mu_new)):
+            # as R's glm.fit: no earlier coefficients to step back to
+            raise ValueError("no valid set of coefficients has been found: please supply "
+                             "starting values")
         while (not np.isfinite(dev) or not L.valid_mu(mu_new)) and halv < 30:
             beta_new = (beta_new + beta) / 2
             eta_new = _rowwise_dot(Xs, beta_new)
@@ -185,7 +198,9 @@ def glm_binomial(X, y, weights=None, link="logit", maxit=25, epsilon=1e-8, colum
         # columns accumulated in order (so identical rows give identical scores)
         eta = _rowwise_dot(X, coef_orig)
         mu = L.linkinv(eta)
-    return GLMResult(coef_orig, eta, mu, link, converged, it, columns, dev)
+    out = GLMResult(coef_orig, eta, mu, link, converged, it, columns, dev)
+    out.ill_conditioned = bool(ill)
+    return out
 
 
 def glm_binomial_blocked(design, y, weights=None, link="logit", maxit=25, epsilon=1e-8,
@@ -232,6 +247,7 @@ def glm_binomial_blocked(design, y, weights=None, link="logit", maxit=25, epsilo
     dev_old = _binom_dev(y, mu, w)
     beta = np.zeros(p)
     converged = False
+    ill = None
     it = 0
     for it in range(1, maxit + 1):
         mue = L.mu_eta(eta)
@@ -250,16 +266,32 @@ def glm_binomial_blocked(design, y, weights=None, link="logit", maxit=25, epsilo
             braw += Xw.T @ z[s0:s0 + block]
             gw += Xw.sum(axis=0)
         sw_, swz = ww2.sum(), ww2 @ z
-        del z, ww2, good
         inv = 1.0 / scale
         A = (Araw - np.outer(gw, shift) - np.outer(shift, gw) + sw_ * np.outer(shift, shift)) \
             * np.outer(inv, inv)
         b = (braw - shift * swz) * inv
-        beta_new = _solve_normal(A, b)
+        if ill is None:
+            ill = _ill_conditioned(A)
+        if ill:
+            # blockwise QR (TSQR) of the standardized weighted design: never forms X'WX
+            R = None
+            sq = np.sqrt(ww2)
+            for s0 in range(0, n, block):
+                Xb = (design.block(s0, s0 + block, buf) - shift) * inv
+                aug = np.c_[Xb * sq[s0:s0 + block, None], z[s0:s0 + block] * sq[s0:s0 + block]]
+                R = np.linalg.qr(aug if R is None else np.vstack([R, aug]), mode="r")
+            beta_new = _lstsq(R[:p, :p], R[:p, p])
+        else:
+            beta_new = _solve_normal(A, b)
+        del z, ww2, good
         eta_new = linpred(beta_new)
         mu_new = L.linkinv(eta_new)
         dev = _binom_dev(y, mu_new, w)
         halv = 0
+        if it == 1 and (not np.isfinite(dev) or not L.valid_mu(mu_new)):
+            # as R's glm.fit: no earlier coefficients to step back to
+            raise ValueError("no valid set of coefficients has been found: please supply "
+                             "starting values")
         while (not np.isfinite(dev) or not L.valid_mu(mu_new)) and halv < 30:
             beta_new = (beta_new + beta) / 2
             eta_new = linpred(beta_new)
@@ -279,7 +311,34 @@ def glm_binomial_blocked(design, y, weights=None, link="logit", maxit=25, epsilo
     for s0 in range(0, n, block):
         eta[s0:s0 + block] = _rowwise_dot(design.block(s0, s0 + block, buf), coef_orig)
     mu = L.linkinv(eta)
-    return GLMResult(coef_orig, eta, mu, link, converged, it, list(design.columns), dev)
+    out = GLMResult(coef_orig, eta, mu, link, converged, it, list(design.columns), dev)
+    out.ill_conditioned = bool(ill)
+    return out
+
+
+COND_MAX = 1e10   # condition number of X'WX above which normal equations are avoided
+
+
+def _ill_conditioned(A):
+    d = np.sqrt(np.clip(np.diag(A), 1e-300, None))
+    with np.errstate(all="ignore"):
+        c = np.linalg.cond(A / np.outer(d, d))
+    return not np.isfinite(c) or c > COND_MAX
+
+
+def _lstsq(Xw, zw):
+    """Least squares by SVD (rank revealing; minimum-norm on aliased columns)."""
+    return np.linalg.lstsq(Xw, zw, rcond=None)[0]
+
+
+def _tsqr_solve(Xs, sq, z, block=262144):
+    """Least squares for in-memory designs too large for one dense QR: blockwise QR."""
+    p = Xs.shape[1]
+    R = None
+    for s0 in range(0, Xs.shape[0], block):
+        aug = np.c_[Xs[s0:s0 + block] * sq[s0:s0 + block, None], z[s0:s0 + block] * sq[s0:s0 + block]]
+        R = np.linalg.qr(aug if R is None else np.vstack([R, aug]), mode="r")
+    return _lstsq(R[:p, :p], R[:p, p])
 
 
 def _solve_normal(A, b):

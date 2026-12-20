@@ -11,4 +11,4 @@ cmd /c "uv pip install --python $py -e . -r benchmark\pylibs\requirements-pylibs
 & $py -m pip install --disable-pip-version-check pysmatch==2.3.0 2>&1
 & $py benchmark\pylibs\fix_pysmatch_windows.py
 cmd /c "uv pip freeze --python $py > benchmark\pylibs\python_packages_pylibs.txt 2>&1"
-& $py benchmark\pylibs\run_pylibs.py
+& $py benchmark\pylibs\run_pylibs.py --r-raw benchmark\results\raw

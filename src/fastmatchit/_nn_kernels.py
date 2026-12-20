@@ -558,13 +558,71 @@ def nn_distmat(focal_idx, ord_, ratio, eligible, allowed, is_ctrl, Dm, frow, cco
 # ----------------------------------------------------------------- KD-tree assisted greedy (large n)
 
 @njit(cache=True)
-def kd_resolve(start, end, ord_, focal_idx, ratio, r, cand, complete, eligible, tm, allowed,
-               is_ctrl, mm, filled, A, C, cw, n_elig):
-    """Walk focal units ord_[start:end] (round r); each takes its nearest still-eligible
-    candidate. Returns (position reached, n_elig). Stops early when a unit's candidate list
-    is exhausted but incomplete (caller re-queries)."""
-    K = cand.shape[1]
+def kd_choose(i, t, cands, M, gpos, eligible, mm, filled, A, C, cw):
+    """Winner among a candidate list under the scan path's total order: smallest distance
+    (computed exactly as in find_best), then the largest gap in R's scan positions, then the
+    right-hand side. Returns (winner or -1, its distance, distance of the last listed
+    candidate) so the caller can tell whether ties may continue past the list."""
     dummy_ps = np.zeros(1)
+    best = -1
+    bd = INF
+    bgap = -1
+    bright = False
+    last = -INF
+    p_dim = M.shape[1]
+    for k in range(cands.shape[0]):
+        c = cands[k]
+        if c < 0:
+            break
+        ss = 0.0
+        for jj in range(p_dim):
+            z = M[i, jj] - M[c, jj]
+            ss += z * z
+        d = np.sqrt(ss)
+        last = d
+        if not eligible[c]:
+            continue
+        dup = False
+        for jj in range(filled[t]):
+            if mm[t, jj] == c:
+                dup = True
+                break
+        if dup:
+            continue
+        if not _constraints_ok(i, c, A, C, cw, False, dummy_ps, 0.0):
+            continue
+        g = gpos[c] - gpos[i]
+        right = g > 0
+        gap = g if g > 0 else -g
+        if d < bd or (d == bd and (gap > bgap or (gap == bgap and right and not bright))):
+            best = c
+            bd = d
+            bgap = gap
+            bright = right
+    return best, bd, last
+
+
+@njit(cache=True)
+def kd_commit(t, i, found, mm, filled, tm, allowed, eligible, n_elig):
+    mm[t, filled[t]] = found
+    filled[t] += 1
+    tm[found] += 1
+    if tm[found] >= allowed[found]:
+        eligible[found] = False
+        n_elig -= 1
+    tm[i] += 1
+    if tm[i] >= allowed[i]:
+        eligible[i] = False
+    return n_elig
+
+
+@njit(cache=True)
+def kd_resolve(start, end, ord_, focal_idx, ratio, r, cand, complete, eligible, tm, allowed,
+               is_ctrl, mm, filled, A, C, cw, n_elig, M, gpos):
+    """Walk focal units ord_[start:end] (round r); each takes its nearest still-eligible
+    candidate, ties resolved by kd_choose. Returns (position reached, n_elig). Stops early
+    when a unit's list is exhausted, or when ties may extend past an incomplete list, so the
+    caller re-queries that unit deeper."""
     for p in range(start, end):
         if n_elig <= 0:
             return end, n_elig
@@ -572,38 +630,13 @@ def kd_resolve(start, end, ord_, focal_idx, ratio, r, cand, complete, eligible, 
         i = focal_idx[t]
         if ratio[t] < r or not eligible[i]:
             continue
-        found = -1
         row = p - start
-        for k in range(K):
-            c = cand[row, k]
-            if c < 0:
-                break
-            if not eligible[c]:
-                continue
-            dup = False
-            for jj in range(filled[t]):
-                if mm[t, jj] == c:
-                    dup = True
-                    break
-            if dup:
-                continue
-            if not _constraints_ok(i, c, A, C, cw, False, dummy_ps, 0.0):
-                continue
-            found = c
-            break
-        if found < 0:
-            if complete[row]:
-                if r == 1:
-                    eligible[i] = False
-                continue
+        found, bd, last = kd_choose(i, t, cand[row], M, gpos, eligible, mm, filled, A, C, cw)
+        if not complete[row] and (found < 0 or last <= bd):
             return p, n_elig
-        mm[t, filled[t]] = found
-        filled[t] += 1
-        tm[found] += 1
-        if tm[found] >= allowed[found]:
-            eligible[found] = False
-            n_elig -= 1
-        tm[i] += 1
-        if tm[i] >= allowed[i]:
-            eligible[i] = False
+        if found < 0:
+            if r == 1:
+                eligible[i] = False
+            continue
+        n_elig = kd_commit(t, i, found, mm, filled, tm, allowed, eligible, n_elig)
     return end, n_elig

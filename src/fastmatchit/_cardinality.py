@@ -22,9 +22,18 @@ def _solve(c, A, lo, hi, integrality, lb, ub, time_limit, verbose):
             raise ValueError("the optimization problem is infeasible; try increasing `tols` or "
                              "using profile matching (ratio = NaN)")
         raise ValueError(f"the optimizer failed: {msg}")
+    gap = getattr(res, "mip_gap", np.nan)
+    from ._solverinfo import record
     if res.status == 1:
-        warnings.warn("the optimizer hit the time limit; the solution may not be optimal. "
-                      "Increase `time` to allow more time.", UserWarning)
+        record(problem="cardinality matching (MILP)", status="time limit",
+               algorithm="HiGHS branch and bound", objective=float(-res.fun),
+               mip_gap=gap, dual_bound=float(-getattr(res, "mip_dual_bound", np.nan)),
+               time_limit=float(time_limit),
+               message="incumbent returned; increase `time` for a proven optimum")
+    else:
+        record(problem="cardinality matching (MILP)", status="optimal",
+               algorithm="HiGHS branch and bound", objective=float(-res.fun), mip_gap=gap,
+               time_limit=float(time_limit), message="")
     return res
 
 
@@ -180,8 +189,6 @@ def matchit2cardinality(ctx):
     tols = kw.get("tols", 0.05)
     std_tols = kw.get("std_tols", True)
     time = kw.get("time", 120)
-    if kw.get("solver", "highs") not in ("highs",):
-        warnings.warn("only the HiGHS solver is available; using 'highs'", UserWarning)
     X = D.covs_matrix(ctx.covs).values.astype(float)
     k = X.shape[1]
     tols = np.broadcast_to(np.asarray(tols, float), (k,)).copy() if np.ndim(tols) == 0 or len(np.atleast_1d(tols)) == k \
@@ -239,6 +246,9 @@ def matchit2cardinality(ctx):
                     pair[rows[i_loc]] = nxt
                     pair[cols[js]] = nxt
                     nxt += 1
+    if not (np.asarray(weights) > 0).any():
+        raise ValueError("no units were matched; the balance constraints cannot be met by any "
+                         "nonempty sample. Try increasing `tols`")
     out = dict(weights=weights, obj=objs[0] if len(objs) == 1 else objs)
     if pair is not None:
         out["subclass"] = pair

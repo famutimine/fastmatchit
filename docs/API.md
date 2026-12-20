@@ -1,0 +1,187 @@
+# fastmatchit 0.1.6 reference manual
+
+This manual lists every public function and object with its arguments, defaults, return
+values, warnings and errors. `docs/USAGE.md` shows the same functions next to the equivalent
+R code. All functions are imported from the top-level package: `import fastmatchit as fm`.
+
+## `fm.matchit()`
+
+```python
+fm.matchit(formula, data, method="nearest", distance="glm", link="logit",
+           distance_options=None, estimand="ATT", exact=None, mahvars=None,
+           antiexact=None, discard="none", reestimate=False, s_weights=None,
+           replace=False, m_order=None, caliper=None, std_caliper=True, ratio=1,
+           verbose=False, include_obj=False, normalize=True, random_state=None,
+           **method_options)
+```
+
+Matches treated and control units, as `MatchIt::matchit()`. R's dotted argument names
+(`min.controls`) are accepted as keywords and translated (`min_controls`).
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `formula` | | `"treat ~ x1 + x2"`; R idioms `I(x^2)`, `factor(x)`, `log(x)`, `s(x)` (GAM) and `.` with `- name` |
+| `data` | | pandas DataFrame. Missing values in the treatment, covariates or sampling weights are an error |
+| `method` | `"nearest"` | `"nearest"`, `"optimal"`, `"full"`, `"quick"`, `"genetic"`, `"cem"`, `"exact"`, `"cardinality"`, `"subclass"` or `None` (no matching, for balance before matching) |
+| `distance` | `"glm"` | Score model (`"glm"`, `"gam"`, `"gbm"`, `"lasso"`, `"ridge"`, `"elasticnet"`, `"rpart"`, `"randomforest"`, `"nnet"`, `"cbps"`, `"bart"`), a covariate distance (`"mahalanobis"`, `"robust_mahalanobis"`, `"euclidean"`, `"scaled_euclidean"`), a numeric vector of scores, or an N1 x N0 / N x N distance matrix |
+| `link` | `"logit"` | For score models: `"logit"`, `"probit"`, `"cloglog"`, `"log"`, `"cauchit"`, or `"linear.<link>"` to match on the linear predictor |
+| `distance_options` | `None` | Dict passed to the score model (for example `n_trees`, `seed`) |
+| `estimand` | `"ATT"` | `"ATT"`, `"ATC"` or `"ATE"` (methods differ in which they support, as in R) |
+| `exact`, `mahvars`, `antiexact` | `None` | Column names (list) or one-sided formula `"~ a + b"` |
+| `discard` | `"none"` | `"none"`, `"both"`, `"control"`, `"treated"` or a boolean array |
+| `reestimate` | `False` | Re-fit the score after discarding |
+| `s_weights` | `None` | Sampling weights: column name or array |
+| `replace` | `False` | Nearest neighbor and genetic matching with replacement |
+| `m_order` | `None` | `"largest"`, `"smallest"`, `"closest"`, `"farthest"`, `"random"`, `"data"`; default as in R |
+| `caliper` | `None` | Number (score caliper) or dict `{"": 0.2, "age": 5}`; negative values require units to be at least that far apart |
+| `std_caliper` | `True` | Calipers in standard deviations |
+| `ratio` | `1` | Controls per focal unit |
+| `normalize` | `True` | Rescale weights as R does |
+| `random_state` | `None` | Seed for every random step |
+
+**Method-specific options** (passed as keywords; anything else is an error):
+
+| Method | Options |
+|---|---|
+| `nearest` | `reuse_max`, `unit_id`, `min_controls`, `max_controls` (variable ratio) |
+| `optimal` | `min_controls`, `max_controls`, `tol` (accepted, no effect) |
+| `full` | `min_controls`, `max_controls`, `omit_fraction`, `mean_controls`, `tol` (accepted, no effect) |
+| `quick` | none |
+| `genetic` | `pop_size` (100), `max_generations` (100), `wait_generations` (4), `min_weight`, `max_weight`, `starting_values`, `ks`, `hard_generation_limit`, `use_genetic` |
+| `cem` | `cutpoints`, `grouping`, `k2k`, `k2k_method`, `mpower` |
+| `exact` | none |
+| `subclass` | `subclass` (6), `min_n` (1) |
+| `cardinality` | `tols` (0.05), `std_tols` (True), `time` (120 s), `focal`, `solver` (`"highs"` only) |
+
+**Errors.** `TypeError` for an unknown option (with the closest valid name) or a
+method-specific option of another method (for example `omit_fraction` with `"nearest"`);
+`ValueError` for invalid values, missing data, no matches, an infeasible cardinality problem,
+or a score model without valid starting values. General arguments of `matchit()` that the
+chosen method does not use (`ratio`, `replace`, `caliper`, `exact`, `mahvars`, `antiexact`,
+`discard`, `m_order`) are ignored with a `UserWarning` ("The argument `ratio` is not used with
+method = 'full' and will be ignored"), as in MatchIt.
+
+**Warnings.** `UserWarning` for R's warnings (for example fewer controls than treated units);
+`RuntimeWarning` from the GLM (non-convergence, fitted probabilities 0 or 1, ill-conditioned
+or rank-deficient design); `fm.CertificationWarning` when an optimization subproblem could not
+be certified optimal or a cardinality program stopped at its time limit.
+
+**Returns** a `MatchIt` object.
+
+## `MatchIt` object
+
+| Attribute | Meaning |
+|---|---|
+| `weights` | Matching weights (Series, one per row of `data`) |
+| `subclass` | Matched pair or set (categorical Series; NaN = unmatched), where defined |
+| `match_matrix` | One row per focal unit, matched unit labels (nearest, optimal, genetic) |
+| `distance` | Scores (Series) or `None` |
+| `treat`, `discarded`, `s_weights`, `X` | Treatment, discarded flags, sampling weights, covariates |
+| `model` | Fitted score model |
+| `solver_info` | List of dicts, one per optimization subproblem: `status` (`optimal`, `optimal (exact algorithm)`, `optimal (dense)`, `optimal (maximum partial matching)`, `infeasible`, `infeasible (partial matching returned)`, `not certified`, `time limit`), `objective` (returned cost), `lower_bound` (dual bound after lowering potentials by the tolerance), `primary_objective`, `n_required` and `n_matched` (pair matching), `min_reduced_cost`, `duality_gap` or `complementary_slackness_error` or `mip_gap`, `tolerance`, `rounds`, `graph_edges`, `tie_break`, `message`. For `optimal`, the returned cost exceeds the optimum by at most `objective - lower_bound`. |
+| `options` | Method-specific options used |
+| `info`, `call`, `formula`, `estimand`, `method` | Descriptions of the call |
+
+| Method | Meaning |
+|---|---|
+| `summary(interactions=False, addlvariables=None, standardize=True, data=None, pair_dist=True, un=True, improvement=False, subclass=False)` | Balance tables (`sum_all`, `sum_matched`, `nn`, ...) as R's `summary.matchit()`; `.plot()` draws a Love plot |
+| `plot(type="qq", which_xs=None, ...)` | `"qq"`, `"ecdf"`, `"density"`, `"jitter"`, `"histogram"` |
+| `match_data(drop_unmatched=True, ...)` | Matched data with `distance`, `weights`, `subclass` |
+| `get_matches(...)` | One row per matched pair member (units used several times appear several times, with `id`) |
+| `estimate_effect(outcome, ...)` | See below |
+
+## `fm.estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov="auto", cluster=None, interaction=True, conf_level=0.95)`
+
+Weighted linear regression of the outcome on the treatment, the covariates and (by default)
+their interactions in the matched sample, followed by g-computation over the target group of
+the estimand. The estimate is `c' beta` with `c` the target-weighted mean of `X(1) - X(0)`;
+the standard error is `sqrt(c' V c)`.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `covariates` | formula right-hand side | List, formula string, or `False` for no adjustment |
+| `estimand` | that of `m` | Target group: treated (ATT), controls (ATC) or all (ATE) |
+| `data` | `m.match_data()` | For example `m.get_matches()` after matching with replacement |
+| `vcov` | `"auto"` | `"auto"`: CR2 clustered on `subclass` with a t interval (Satterthwaite df) without replacement, two-way HC1 on `subclass` and `id` for `get_matches()` output, HC3 otherwise. `"CR2"`: as `clubSandwich::vcovCR(type = "CR2")` with `linear_contrast()` df. `"cluster"`: HC1 as `sandwich::vcovCL()` with a normal interval (the estimator of MatchIt's vignette). Also `"HC0"` to `"HC3"`, `"const"` |
+| `cluster` | `"subclass"` | Cluster variable(s); several give multiway clustering |
+
+**Returns** `EffectResult` with `estimate`, `std_error`, `statistic`, `p_value`, `conf_low`,
+`conf_high`, `coefficients` (DataFrame), `contrast` (the vector `c`), `n_clusters`,
+`df_resid`, `notes`, and `to_frame()`.
+
+**Errors and warnings.** `ValueError` for a contrast that is not estimable (a covariate
+collinear with its interaction or with other columns in a way that leaves the effect
+unidentified; the message names the columns), for a cluster variable with one cluster, no residual
+degrees of freedom, or a treatment collinear with the covariates. `UserWarning` (also stored in
+`notes`) for fewer than 20 clusters, leverage-one observations, and a negative or zero contrast
+variance, in which case the standard error, test and interval are `NaN`.
+
+## Other functions
+
+| Function | Meaning |
+|---|---|
+| `fm.match_data(m, ...)`, `fm.get_matches(m, ...)` | As the methods above |
+| `fm.add_s_weights(m, s_weights)` | Attach sampling weights after matching |
+| `fm.rbind_matchdata(*mds)` | Stack matched data sets with distinct subclasses |
+| `fm.summary_matchit(m, ...)` | Same as `m.summary()` |
+| `fm.mahalanobis_dist(X, treat=None)`, `fm.robust_mahalanobis_dist`, `fm.euclidean_dist`, `fm.scaled_euclidean_dist` | Distance matrices (N1 x N0 with `treat`, N x N without) |
+| `fm.transform_covariates(X, method, treat=None)` | Covariates transformed so that Euclidean distance equals the chosen distance |
+| `fm.load_lalonde()` | The LaLonde data of MatchIt |
+| `fm.set_num_threads(n)`, `fm.get_num_threads()` | Threads for Numba kernels, KD-tree queries and scikit-learn models (`None` restores the default: `FASTMATCHIT_NUM_THREADS`, `NUMBA_NUM_THREADS`, `OMP_NUM_THREADS`, or all logical CPUs) |
+| `fm.CertificationWarning` | Warning class for uncertified optimization results |
+
+## Examples
+
+Omitted units and a change of estimand:
+
+```python
+m = fm.matchit("treat ~ age + educ + race", data=d, caliper=0.1)
+m.summary().nn            # "Unmatched" row: treated units without a match
+# an effect estimated from m refers to the matched treated units only
+```
+
+Units used several times (matching with replacement):
+
+```python
+m = fm.matchit("treat ~ age + educ", data=d, replace=True, ratio=2)
+gm = m.get_matches()      # a control used twice appears twice, with the same `id`
+e = m.estimate_effect("re78", data=gm)   # clustered on subclass and id
+```
+
+Failure handling:
+
+```python
+import warnings
+with warnings.catch_warnings():
+    warnings.simplefilter("error", fm.CertificationWarning)   # stop on any uncertified result
+    m = fm.matchit("treat ~ x1 + x2", data=d, method="full", distance="mahalanobis")
+[r["status"] for r in m.solver_info]
+```
+
+## More examples
+
+k:k coarsened exact matching (within each stratum, pairs are formed by distance and the
+surplus units are dropped, so every stratum keeps equal numbers of treated and controls):
+
+```python
+m = fm.matchit(f, data=lalonde, method="cem", k2k=True)
+m.summary(un=False).nn.loc[["Matched", "Unmatched"]]   # 50 treated and 50 controls matched
+```
+
+Subclassification with sparse subclasses: `min_n` moves units between neighboring subclasses
+until each has at least `min_n` units of each group; with `subclass=20` on the LaLonde data
+the smallest subclass has 10 units.
+
+```python
+m = fm.matchit(f, data=lalonde, method="subclass", subclass=20, min_n=2)
+m.subclass.value_counts().min()
+```
+
+Limited reuse of controls: with replacement, `reuse_max=2` allows each control to be used at
+most twice; the control weights then reflect the number of uses.
+
+```python
+m = fm.matchit(f, data=lalonde, method="nearest", replace=True, reuse_max=2)
+gm = m.get_matches()                         # one row per use of a control
+m.estimate_effect("re78", data=gm)           # two-way clustering on subclass and id
+```

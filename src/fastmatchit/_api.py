@@ -23,6 +23,73 @@ _ALIASES = {"min.controls": "min_controls", "max.controls": "max_controls",
             "distance.tolerance": "distance_tolerance", "fit.func": "fit_func"}
 
 
+# method-specific keyword arguments accepted through **kwargs (after alias translation)
+_METHOD_KWARGS = {
+    None: set(),
+    "nearest": {"reuse_max", "unit_id", "min_controls", "max_controls"},
+    "optimal": {"min_controls", "max_controls", "tol"},
+    "full": {"min_controls", "max_controls", "omit_fraction", "mean_controls", "tol"},
+    "quick": set(),
+    "genetic": {"use_genetic", "pop_size", "max_generations", "wait_generations", "min_weight",
+                "max_weight", "starting_values", "ks", "hard_generation_limit"},
+    "cem": {"cutpoints", "grouping", "k2k", "k2k_method", "mpower"},
+    "exact": set(),
+    "subclass": {"subclass", "min_n"},
+    "cardinality": {"focal", "tols", "std_tols", "time", "solver"},
+}
+_ALL_KWARGS = set().union(*_METHOD_KWARGS.values()) | {"solver", "tol"}
+_UNSUPPORTED = {
+    "solver": "fastmatchit solves optimal and full matching with its own certified solver; "
+              "R's optmatch solver choice does not apply. Remove `solver`.",
+    "distance_tolerance": "`distance_tolerance` (genetic) is not supported.",
+    "fit_func": "`fit_func` (genetic) is not supported; the default fit function is used.",
+}
+
+
+def _check_kwargs(method, kwargs):
+    """Reject unknown or unsupported method-specific options and invalid values."""
+    import difflib
+    allowed = _METHOD_KWARGS[method]
+    for k, v in kwargs.items():
+        if k in allowed:
+            continue
+        if k in _UNSUPPORTED and not (k == "solver" and method == "cardinality"):
+            raise TypeError(f"unsupported argument `{k}` for method = {method!r}: {_UNSUPPORTED[k]}")
+        if k in _ALL_KWARGS:
+            users = sorted(str(m) for m, s in _METHOD_KWARGS.items() if k in s)
+            raise TypeError(f"argument `{k}` does not apply to method = {method!r} "
+                            f"(it is used by: {', '.join(users)})")
+        known = sorted(_ALL_KWARGS | set(_ALIASES) | {"caliper", "ratio", "replace", "estimand",
+                                                       "exact", "mahvars", "antiexact", "discard"})
+        close = difflib.get_close_matches(k, known, n=1, cutoff=0.75)
+        hint = f" Did you mean `{close[0]}`?" if close else ""
+        raise TypeError(f"unknown argument `{k}` for matchit(method={method!r}).{hint}")
+    if "tol" in kwargs:
+        tol = kwargs["tol"]
+        if not (isinstance(tol, (int, float, np.floating, np.integer)) and np.isfinite(tol) and tol > 0):
+            raise ValueError("`tol` must be a positive number")
+        warnings.warn("`tol` is accepted for compatibility with R and has no effect: the solver "
+                      "certifies the optimum to a fixed relative tolerance (see solver_info)",
+                      UserWarning, stacklevel=3)
+    if method == "cardinality" and "solver" in kwargs and kwargs["solver"] != "highs":
+        raise ValueError(f"solver = {kwargs['solver']!r} is not available; only 'highs' is supported")
+    for k in ("min_controls", "max_controls", "omit_fraction", "mean_controls", "reuse_max",
+              "pop_size", "max_generations", "wait_generations", "min_n", "time"):
+        if k in kwargs and kwargs[k] is not None:
+            v = kwargs[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float, np.integer, np.floating)) or not np.isfinite(v) \
+                    and not (k == "max_controls" and v == np.inf):
+                raise ValueError(f"`{k}` must be a number")
+            if v < 0 or (v == 0 and k not in ("min_controls", "omit_fraction")):
+                raise ValueError(f"`{k}` must be positive")
+    if "omit_fraction" in kwargs and kwargs["omit_fraction"] is not None and kwargs["omit_fraction"] >= 1:
+        raise ValueError("`omit_fraction` must be in [0, 1)")
+    if "omit_fraction" in kwargs and "mean_controls" in kwargs and kwargs["mean_controls"] is not None \
+            and kwargs["omit_fraction"] is not None:
+        warnings.warn("`omit_fraction` is ignored when `mean_controls` is specified", UserWarning,
+                      stacklevel=3)
+
+
 def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
             distance_options=None, estimand="ATT", exact=None, mahvars=None, antiexact=None,
             discard="none", reestimate=False, s_weights=None, replace=False, m_order=None,
@@ -67,6 +134,8 @@ def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
         method = method.lower()
         if method not in METHODS:
             raise ValueError(f"method must be one of {METHODS} or None")
+    _check_kwargs(method, kwargs)
+    options_used = dict(kwargs)
 
     lhs, rhs = D.split_formula(formula)
     rhs_expanded = D.expand_dot(lhs, rhs, data.columns)
@@ -224,10 +293,15 @@ def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
         replace=replace, m_order=m_order, unit_id=unit_id_codes, rng=rng, verbose=verbose,
         kwargs=kwargs, formula=formula, link=link, kind=kind)
 
-    if method is None:
-        out = dict(weights=(~discarded).astype(float))
-    else:
-        out = _dispatch(method)(ctx)
+    from . import _solverinfo
+    _solverinfo.start()
+    try:
+        if method is None:
+            out = dict(weights=(~discarded).astype(float))
+        else:
+            out = _dispatch(method)(ctx)
+    finally:
+        solver_info = _solverinfo.finish()
     weights = np.asarray(out["weights"], float)
     if normalize:
         weights = make_sum_to_n(weights, treat)
@@ -270,6 +344,8 @@ def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
     else:
         res._mm = None
         res._focal_idx = None
+    res.solver_info = solver_info
+    res.options = options_used
     res.info = dict(method=method, distance=kind if kind not in ("user", "matrix", "metric") else
                     ("user" if kind != "metric" else metric), link=link, discard=discard,
                     replace=replace, ratio=ratio, mahalanobis=is_full_mahalanobis or mahvars is not None,
@@ -320,22 +396,25 @@ def _ignored_inputs(method, distance, mahvars, exact, antiexact, caliper, discar
                     reestimate, replace, ratio, m_order, estimand):
     ign = set()
     if method is None:
-        return {"exact", "mahvars", "antiexact", "caliper", "replace", "m_order"}
+        return {"exact", "mahvars", "antiexact", "caliper", "replace", "m_order", "ratio"}
     allowed = {
-        "nearest": {"distance", "exact", "mahvars", "antiexact", "caliper", "discard", "replace", "m_order"},
-        "optimal": {"distance", "exact", "mahvars", "antiexact", "discard"},
+        "nearest": {"distance", "exact", "mahvars", "antiexact", "caliper", "discard", "replace", "m_order",
+                    "ratio"},
+        "optimal": {"distance", "exact", "mahvars", "antiexact", "discard", "ratio"},
         "full": {"distance", "exact", "mahvars", "antiexact", "caliper", "discard"},
         "quick": {"distance", "exact", "mahvars", "caliper", "discard"},
-        "genetic": {"distance", "exact", "mahvars", "antiexact", "caliper", "discard", "replace", "m_order"},
+        "genetic": {"distance", "exact", "mahvars", "antiexact", "caliper", "discard", "replace", "m_order",
+                    "ratio"},
         "cem": {"m_order"},
         "exact": set(),
         "subclass": {"distance", "discard"},
-        "cardinality": {"exact", "mahvars", "discard"},
+        "cardinality": {"exact", "mahvars", "discard", "ratio"},
     }[method]
     given = {"distance": True, "mahvars": mahvars is not None, "exact": exact is not None,
              "antiexact": antiexact is not None, "caliper": caliper is not None,
              "discard": not (isinstance(discard, str) and discard == "none"),
-             "replace": bool(replace), "m_order": m_order is not None}
+             "replace": bool(replace), "m_order": m_order is not None,
+             "ratio": ratio is not None and ratio != 1}
     for k, g in given.items():
         if k not in allowed:
             ign.add(k)

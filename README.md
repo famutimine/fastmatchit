@@ -74,7 +74,7 @@ scipy, pandas, numba, formulaic, scikit-learn and matplotlib.
 `ridge`, `elasticnet` (CV with the 1-SE rule), `rpart`, `randomforest` (out-of-bag
 probabilities, as in R), `nnet` (`distance_options={"size": k}`), `cbps` (over-identified
 GMM), `bart` (compiled probit BART), `mahalanobis`, `robust_mahalanobis`, `euclidean`,
-`scaled_euclidean`, a numeric vector, or an N1×N0 / N×N distance matrix.
+`scaled_euclidean`, a numeric vector, or an N1 x N0 / N x N distance matrix.
 
 **Arguments.** `estimand` (ATT/ATC/ATE), `exact`, `mahvars`, `antiexact`, `discard`,
 `reestimate`, `s_weights`, `replace`, `m_order` (largest, smallest, random, data,
@@ -95,29 +95,32 @@ related helpers.
 Formulas follow R: `"treat ~ age + I(age^2) + factor(married) + np.log(re74 + 1)"`, and
 `"treat ~ . - (id + re78)"` uses every column except `id` and `re78`.
 
-## Validation against R MatchIt 4.7.2 (Lalonde data)
+## Validation against R MatchIt
 
-- **Identical to R** (weights, match matrix, and every number in the balance table):
-  nearest neighbor in 30 configurations (replacement, ratio, calipers on distance and
-  covariates, negative calipers, exact, mahvars, all four metrics, all `m.order`
-  options, ATC, discard/reestimate, `reuse.max`, variable ratio, antiexact, all links,
-  s.weights, unit.id), exact, CEM (including k2k with every metric), and subclass.
-- **Optimal and full:** total within-subclass distance is always **equal to or lower
-  than R's**. optmatch rounds distances (`tol = 0.001`); fastmatchit solves the problem
-  exactly. Matched counts are the same as R's.
-- **Quick:** identical except where nearest neighbors are exactly tied. Note: R
-  4.7.2's `quick` assigns subclasses to *discarded* units when `discard` is used;
-  fastmatchit doesn't.
-- **Genetic:** balance comparable to R's GenMatch, about 3× faster. The genetic
-  algorithm is stochastic, so individual matches differ.
-- **Cardinality:** the same optimal match size as R. When several subsets are equally
-  optimal, the chosen subset may differ.
-- **Propensity models** vs R: correlation 0.94-0.999 (BART 0.999, GAM 0.99).
+The test suite compares fastmatchit with R MatchIt 4.8.2 (optmatch 0.10.8, quickmatch 0.2.3,
+scclust 0.2.5, R 4.6.1) on 5 datasets and 50 configurations each (250 comparisons), and
+classifies every comparison in a [case ledger](https://github.com/famutimine/fastmatchit/tree/main/tests/validation):
 
-A second suite compares 46 matching setups on 5 datasets with R MatchIt 4.8.2 (230 checks,
-all passing); the [validation notes](https://github.com/famutimine/fastmatchit/tree/main/tests/validation) list the criteria and the
-known differences. To repeat all checks against the saved R reference results (no R needed),
-clone the [GitHub repository](https://github.com/famutimine/fastmatchit) and run `pytest tests/`.
+| Category | Windows 11 | Linux |
+|---|---|---|
+| Identical pairs or subclasses, weights and balance table | 181 | 184 |
+| Equal weights and balance, other pairs | 5 | 4 |
+| Nearest neighbor: verified tie at the first divergent unit | 4 | 2 |
+| Optimal and full: lower total distance than optmatch (which rounds distances) | 34 | 34 |
+| Optimal and full: equal total distance | 10 | 10 |
+| Different retention (GGI, full matching with `max_controls`) | 1 | 1 |
+| Both packages stop with the same error | 7 | 7 |
+| Unresolved (quick: scclust's tie order; k:k CEM on GGI; Cauchit link on GGI) | 8 | 8 |
+
+Genetic matching (balance over seeds) and cardinality matching (same optimal sizes) are compared
+separately, and `estimate_effect()` agrees with `lm()` + `marginaleffects::avg_comparisons()` +
+`sandwich` to 1e-11, and its default CR2 standard errors with `clubSandwich`, on identical
+matched sets. For optimal and full matching an LP dual bound certifies the returned cost to
+within a reported additive tolerance; the status and bound of every solve are in
+`m.solver_info`.
+
+To repeat all checks against the saved R reference results (no R needed), clone the
+[GitHub repository](https://github.com/famutimine/fastmatchit) and run `pytest tests/`.
 
 ## Speed
 
@@ -188,17 +191,17 @@ the results reported in the paper are in `benchmark/results_paper`.
 
 ## Notes
 
-- `genetic` runs one full match per candidate. Cost ≈ `pop_size × generations ×
+- `genetic` runs one full match per candidate. Cost ~ `pop_size x generations x
   (one match)`, so lower `pop_size` for very large data.
 - `cardinality` is a MILP. It's exact, but solve time grows quickly with n; use `time=`
   to cap it.
 - Constrained full matching (`min_controls`, `max_controls`, `omit_fraction`) and
   variable-ratio optimal matching use an LP solver (HiGHS). They're exact, but slower
   than the unconstrained paths at millions of rows.
-- `bart` is MCMC (75 trees × 4 chains by default). Use `distance_options=dict(n_chains=1)`
+- `bart` is MCMC (75 trees x 4 chains by default). Use `distance_options=dict(n_chains=1)`
   for speed.
 
 The [usage guide](https://github.com/famutimine/fastmatchit/blob/main/docs/USAGE.md) covers every method, option and plot, with
 the matching R code for each.
 
-License: GPL-2.0-or-later (same as MatchIt).
+License: GPL-3.0-or-later, except the files translated from the R package Matching, which are GPL-3.0-only (so the package as a whole is distributed under GPL version 3). Parts of the code are translated from R packages under GPL (>= 2), GPL (>= 3), GPL-3 and MIT licenses; see [docs/PROVENANCE.md](https://github.com/famutimine/fastmatchit/blob/main/docs/PROVENANCE.md).

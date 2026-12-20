@@ -21,6 +21,8 @@ METHODS = {
     "nearest_replace": dict(method="nearest", replace=True),
     "nearest_exact": dict(method="nearest", exact=["cat1"]),
     "nearest_mahal": dict(method="nearest", distance="mahalanobis"),
+    "nearest_mahvars3": dict(method="nearest", mahvars=["x1", "x2", "x3"]),
+    "full_max3": dict(method="full", max_controls=3),
     "optimal": dict(method="optimal"),
     "full": dict(method="full"),
     "quick": dict(method="quick"),
@@ -63,23 +65,57 @@ d = simulate_big(nt, nc)
 gen_s = time.perf_counter() - t0
 mem_data = peak_mb()
 
-t0 = time.perf_counter()
-m = fm.matchit(formula, data=d, **kw)
-match_s = time.perf_counter() - t0
+import threading  # noqa: E402
+
+
+class _Poll:
+    """Resident memory before a step and the peak reached during it (polled every 50 ms)."""
+    def __enter__(self):
+        import psutil
+        self.p = psutil.Process()
+        self.base = self.peak = self.p.memory_info().rss
+        self.stop = False
+        self.th = threading.Thread(target=self._run, daemon=True)
+        self.th.start()
+        return self
+
+    def _run(self):
+        while not self.stop:
+            self.peak = max(self.peak, self.p.memory_info().rss)
+            time.sleep(0.05)
+
+    def __exit__(self, *a):
+        self.stop = True
+        self.th.join()
+        self.peak = max(self.peak, self.p.memory_info().rss)
+
+
+with _Poll() as pm:
+    t0 = time.perf_counter()
+    m = fm.matchit(formula, data=d, **kw)
+    match_s = time.perf_counter() - t0
 extra_s = None
+pe = None
 if do_summary:
-    t0 = time.perf_counter()
-    m.summary()
-    extra_s = time.perf_counter() - t0
+    with _Poll() as pe:
+        t0 = time.perf_counter()
+        m.summary()
+        extra_s = time.perf_counter() - t0
 if do_effect:
-    t0 = time.perf_counter()
-    e = m.estimate_effect("y")
-    extra_s = time.perf_counter() - t0
+    with _Poll() as pe:
+        t0 = time.perf_counter()
+        e = m.estimate_effect("y")
+        extra_s = time.perf_counter() - t0
 res = dict(method=key, n_treated=nt, n_control=nc, generate_seconds=gen_s, match_seconds=match_s,
            extra_seconds=extra_s, n_matched=int((m.weights > 0).sum()),
            n_matched_treated=int(((m.weights > 0) & (m.treat == 1)).sum()),
-           peak_memory_mb=peak_mb(), data_memory_mb=mem_data, data_sha256=checksum(d))
+           peak_memory_mb=peak_mb(), data_memory_mb=mem_data, data_sha256=checksum(d),
+           match_rss_before_mb=pm.base / 2**20, match_rss_peak_mb=pm.peak / 2**20,
+           match_incremental_mb=(pm.peak - pm.base) / 2**20,
+           extra_incremental_mb=None if pe is None else (pe.peak - pe.base) / 2**20,
+           solver_status=";".join(sorted({str(r.get("status")) for r in (m.solver_info or [])})) or None)
 if do_effect:
-    res.update(effect=e.estimate, effect_se=e.std_error)
+    res.update(effect=e.estimate, effect_se=e.std_error, effect_vcov=e.vcov, effect_df=e.df,
+               effect_conf_low=e.conf_low, effect_conf_high=e.conf_high)
 pathlib.Path(out).write_text(json.dumps(res, indent=1))
 print(json.dumps(res))

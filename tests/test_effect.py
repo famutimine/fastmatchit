@@ -1,14 +1,24 @@
 """estimate_effect() against R: lm() + sandwich + g-computation (avg_comparisons).
 
-Reference values from R 4.x with MatchIt 4.7.2 and sandwich, computed by
-tests/effect_reference.R on the lalonde data.
+tests/fixtures/effect_reference.json holds R results on fastmatchit's own matched sets
+(written by tests/effect_export.py, computed by tests/effect_reference.R with R 4.6.1,
+sandwich and marginaleffects; versions are stored in the file). The constants in R below are
+the earlier references for the nearest-neighbor cases (R 4.6.1, MatchIt 4.8.2, sandwich 3.1.3,
+contrast computed by hand on R's own matches, which equal fastmatchit's here).
 """
+import json
+import pathlib
+import sys
 import numpy as np
 import pandas as pd
 import pytest
 
 import fastmatchit as fm
 
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from effect_cases import CASES, matched  # noqa: E402
+
+REF_FILE = pathlib.Path(__file__).parent / "fixtures" / "effect_reference.json"
 F = "treat ~ age + educ + race + married + nodegree + re74 + re75"
 R = {  # (estimate, std_error)
     "nearest_cluster": (1121.17723044, 752.4192805),
@@ -33,8 +43,8 @@ def close(r, key):
 
 def test_nearest(d):
     m = fm.matchit(F, data=d)
-    close(m.estimate_effect("re78"), "nearest_cluster")
-    close(m.estimate_effect("re78", covariates=False), "nearest_nocov")
+    close(m.estimate_effect("re78", vcov="cluster"), "nearest_cluster")
+    close(m.estimate_effect("re78", covariates=False, vcov="cluster"), "nearest_nocov")
     close(m.estimate_effect("re78", vcov="HC1"), "nearest_hc1")
     close(m.estimate_effect("re78", vcov="const"), "nearest_const")
 
@@ -47,6 +57,27 @@ def test_replacement(d):
     r2 = mr.estimate_effect("re78", data=mr.get_matches())
     assert r2.cluster == ["subclass", "id"]
     close(r2, "replace_matches_2way")
+
+
+@pytest.mark.skipif(not REF_FILE.exists(), reason="R effect reference not generated")
+@pytest.mark.parametrize("name", list(CASES))
+def test_against_r_on_identical_matched_sets(name, d):
+    ref = json.loads(REF_FILE.read_text())[name]
+    m, md, ek = matched(name, d)
+    r = m.estimate_effect("re78", data=md if CASES[name][1] else None, **ek)
+    assert r.estimate == pytest.approx(ref["manual_estimate"], rel=1e-8)
+    assert r.std_error == pytest.approx(ref["manual_se"], rel=1e-7 if CASES[name][5] != "CR2" else 2e-6)
+    if CASES[name][5] == "CR2":
+        assert r.vcov == "CR2"
+        assert r.estimate == pytest.approx(ref["cr2_estimate"], rel=1e-8)
+        # the full-matching ATE design has a weighted cross-product matrix with condition
+        # number about 4e10; two different factorizations in Python agree to 1e-9, and the
+        # largest relative difference from clubSandwich is 8e-7 (both quantities)
+        assert r.std_error == pytest.approx(ref["cr2_se"], rel=2e-6)
+        assert r.df == pytest.approx(ref["cr2_df"], rel=2e-6)
+    if "me_estimate" in ref:
+        assert r.estimate == pytest.approx(ref["me_estimate"], rel=1e-7)
+        assert r.std_error == pytest.approx(ref["me_se"], rel=1e-6)
 
 
 def test_result_object(d):
@@ -73,3 +104,98 @@ def test_errors(d):
         m.estimate_effect("not_a_column")
     with pytest.raises(ValueError):
         m.estimate_effect("re78", vcov="HC9")
+
+
+# ---------------------------------------------------------------- inference guards
+
+def test_single_cluster_is_rejected():
+    import fastmatchit as fm
+    l = fm.load_lalonde()
+    l["only"] = 1
+    m = fm.matchit("treat ~ age + educ + race + married + nodegree + re74 + re75", data=l)
+    with pytest.raises(ValueError, match="at least two clusters"):
+        m.estimate_effect("re78", vcov="cluster", cluster="only")
+
+
+def test_few_clusters_warn_and_are_reported():
+    import fastmatchit as fm
+    l = fm.load_lalonde()
+    l["g"] = np.arange(len(l)) % 5
+    m = fm.matchit("treat ~ age + educ + race + married + nodegree + re74 + re75", data=l)
+    with pytest.warns(UserWarning, match="few clusters"):
+        e = m.estimate_effect("re78", vcov="cluster", cluster="g")
+    assert e.n_clusters == {"g": 5}
+    assert np.isfinite(e.std_error)
+
+
+def test_negative_contrast_variance_gives_no_inference(monkeypatch):
+    import fastmatchit as fm
+    from fastmatchit import _effect
+    l = fm.load_lalonde()
+    m = fm.matchit("treat ~ age + educ", data=l)
+    monkeypatch.setattr(_effect, "_vcov", lambda X, *a, **k: -np.eye(X.shape[1]))
+    with pytest.warns(UserWarning, match="negative"):
+        e = m.estimate_effect("re78", vcov="cluster")
+    assert np.isnan(e.std_error) and np.isnan(e.conf_low) and np.isnan(e.p_value)
+
+
+def test_no_residual_degrees_of_freedom():
+    import fastmatchit as fm
+    d = pd.DataFrame(dict(t=[1, 0, 1, 0], x=[0.1, 0.2, 0.3, 0.5], y=[1., 2., 3., 4.]))
+    m = fm.matchit("t ~ x", data=d, distance=d.x.to_numpy())
+    with pytest.raises(ValueError, match="degrees of freedom"):
+        m.estimate_effect("y", vcov="HC1")
+
+
+def test_contrast_vector_is_target_mean_of_design_difference():
+    import fastmatchit as fm
+    l = fm.load_lalonde()
+    m = fm.matchit("treat ~ age + educ", data=l, method="full")
+    e = m.estimate_effect("re78")
+    md = m.match_data()
+    tr = md[md.treat == 1]
+    wt = tr.weights / tr.weights.sum()
+    assert e.contrast["treat"] == 1.0
+    assert e.contrast["treat:age"] == pytest.approx((wt * tr.age).sum())
+    assert e.contrast["age"] == 0.0
+
+
+def test_reference_file_covers_every_case():
+    ref = json.loads(REF_FILE.read_text())
+    assert set(k for k in ref if not k.startswith("_")) == set(CASES)
+
+
+def test_nonestimable_contrast_is_refused():
+    """Example: x = t*x on every row, so (0,0,1,-1) is in the null space of
+    (1, t, x, t:x) and has inner product -0.5 with the ATT contrast."""
+    d = pd.DataFrame(dict(t=[1, 1, 0, 0] * 20, x=[0, 1, 0, 0] * 20))
+    d["y"] = np.random.default_rng(15).standard_normal(80)
+    m = fm.matchit("t ~ x", data=d, distance=np.zeros(80), method="nearest")
+    with pytest.raises(ValueError, match="not estimable"):
+        m.estimate_effect("y")
+    # a common slope identifies the effect
+    assert np.isfinite(m.estimate_effect("y", interaction=False).estimate)
+
+
+def test_estimable_rank_deficiency_is_accepted(d):
+    """A duplicated covariate is aliased but leaves the contrast identified."""
+    d = d.copy()
+    d["age2"] = 2 * d["age"]
+    m = fm.matchit(F, data=d)
+    r1 = m.estimate_effect("re78", covariates=["age", "educ"])
+    r2 = m.estimate_effect("re78", covariates=["age", "age2", "educ"])
+    assert r2.estimate == pytest.approx(r1.estimate, rel=1e-10)
+    assert r2.std_error == pytest.approx(r1.std_error, rel=1e-8)
+
+
+def test_cr2_reduces_to_hc2_for_singletons_without_weights():
+    rng = np.random.default_rng(3)
+    n = 200
+    d = pd.DataFrame(dict(t=rng.integers(0, 2, n), x=rng.normal(size=n)))
+    d["y"] = d.t + d.x + rng.normal(size=n)
+    m = fm.matchit("t ~ x", data=d, method=None)
+    md = m.match_data()
+    md["one"] = np.arange(n)
+    a = m.estimate_effect("y", data=md, vcov="CR2", cluster="one", estimand="ATE")
+    b = m.estimate_effect("y", data=md, vcov="HC2", estimand="ATE")
+    assert a.std_error == pytest.approx(b.std_error, rel=1e-10)

@@ -1,11 +1,11 @@
 {
  "python": "3.12.9",
  "platform": "Windows-11-10.0.26300-SP0",
- "fastmatchit": "0.1.5",
+ "fastmatchit": "0.1.6",
  "pymatchit-causal": "0.6.1",
  "cohortmatch": "0.1.0",
  "psmpy": "0.3.16",
  "pysmatch": "2.3.0",
  "causalml": "0.18.0",
- "date": "2026-12-16 06:42"
+ "date": "2026-12-19 18:00"
 }

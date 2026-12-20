@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 HERE = pathlib.Path(__file__).parent.resolve()
-DATA = HERE / "data"
+DATA = HERE / "data_v2"
 RES = HERE / "results"
 RAW = RES / "raw"
 SPEC = json.loads((HERE / "methods.json").read_text())
@@ -57,7 +57,7 @@ def _kill_tree(p):
             p.kill()
 
 
-THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+THREAD_VARS = ("FASTMATCHIT_NUM_THREADS", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
                "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS", "NUMBA_NUM_THREADS")
 CHILD_ENV = None  # environment for child processes; set by --threads
 
@@ -78,29 +78,40 @@ def thread_env(n):
     return e
 
 
-def run(cmd, timeout):
+def run(cmd, timeout, progress=None):
+    """Run one worker process. Returns (status, process wall seconds, message, stderr,
+    seconds the timed call had run when the process was stopped, or None)."""
     t0 = time.time()
     kw = {} if os.name == "nt" else {"start_new_session": True}
     if CHILD_ENV is not None:
         kw["env"] = CHILD_ENV
+    if progress is not None and pathlib.Path(progress).exists():
+        pathlib.Path(progress).unlink()
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
     try:
         out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        stop = time.time()
         _kill_tree(p)
         try:
-            p.communicate(timeout=60)
+            out, err = p.communicate(timeout=60)
         except subprocess.TimeoutExpired:
-            pass
-        return "timeout", time.time() - t0, ""
+            out, err = "", ""
+        ran = None
+        if progress is not None and pathlib.Path(progress).exists():
+            try:
+                ran = stop - json.loads(pathlib.Path(progress).read_text())["call_start"]
+            except Exception:
+                ran = None
+        return "timeout", stop - t0, "", err or "", ran
     if p.returncode != 0:
         lines = (err or out or "").strip().splitlines()
         msg = lines[-1] if lines else f"exit code {p.returncode}"
         low = (err or "").lower()
         if "cannot allocate" in low or "memory" in low or p.returncode in (-9, 137, 3221225477):
-            return "out of memory", time.time() - t0, msg
-        return "error", time.time() - t0, msg[:200]
-    return "ok", time.time() - t0, ""
+            return "out of memory", time.time() - t0, msg, err or "", None
+        return "error", time.time() - t0, msg[:200], err or "", None
+    return "ok", time.time() - t0, "", err or "", None
 
 
 def cost(sub, x, t):
@@ -124,10 +135,11 @@ def compare(key, py, r, treat):
     if py is None or r is None:
         return ""
     wp, wr = np.asarray(py["weights"], float), np.asarray(r["weights"], float)
-    if key in ("optimal", "full"):
+    if key.startswith(("optimal", "full")):
         x = np.asarray(py["distance"], float)
         cp, cr = cost(py.get("subclass", []), x, treat), cost(r.get("subclass", []), x, treat)
-        if np.isfinite(cp) and np.isfinite(cr):
+        same_n = py["n_matched"] == r["n_matched"]
+        if np.isfinite(cp) and np.isfinite(cr) and same_n:
             return f"total distance py/R = {cp / cr:.6f}"
         return "matched py/R = %d/%d" % (py["n_matched"], r["n_matched"])
     d = np.abs(wp - wr).max()
@@ -136,12 +148,34 @@ def compare(key, py, r, treat):
     return f"weights differ (max {d:.2g}, {int((np.abs(wp - wr) > 1e-8).sum())} units)"
 
 
+def recompute(results_dir):
+    """Recompute the agreement column of an existing results folder from its raw files."""
+    res = HERE / results_dir
+    df = pd.read_csv(res / "results.csv")
+    for i, row in df.iterrows():
+        n, key = int(row["n"]), row["method"]
+        py = res / "raw" / f"py_{key}_{n}.json"
+        r = res / "raw" / f"r_{key}_{n}.json"
+        if not py.exists() or not r.exists():
+            continue
+        treat = pd.read_csv(DATA / f"sim_{n}.csv", usecols=["treat"])["treat"].values
+        df.loc[i, "agreement"] = compare(key, json.loads(py.read_text()), json.loads(r.read_text()), treat)
+    df.to_csv(res / "results.csv", index=False)
+    return df
+
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "--recompute":
+        recompute(sys.argv[2])
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument("--sizes", type=int, nargs="+", default=[1000, 10000, 100000, 500000, 1000000])
     ap.add_argument("--methods", nargs="+", default=list(SPEC["methods"]))
     ap.add_argument("--timeout", type=int, default=900, help="seconds per single run")
-    ap.add_argument("--repeats", type=int, default=3, help="Python repeats (median reported)")
+    ap.add_argument("--repeats", type=int, default=3,
+                    help="fresh processes per cell and package (R: 1 above --r-repeat-max-n)")
+    ap.add_argument("--steady", type=int, default=2, help="steady-state calls per process")
+    ap.add_argument("--seed", type=int, default=2026, help="seed for the randomized order")
     ap.add_argument("--rscript", default=None)
     ap.add_argument("--skip-r", action="store_true")
     ap.add_argument("--reuse-r", action="store_true",
@@ -150,7 +184,7 @@ def main():
     ap.add_argument("--threads", type=int, default=0,
                     help="limit BLAS, OpenMP and Numba to this many threads in every run (0: default)")
     ap.add_argument("--results", default="results", help="output folder inside benchmark/")
-    ap.add_argument("--r-repeats", type=int, default=1,
+    ap.add_argument("--r-repeats", type=int, default=3,
                     help="R runs per cell up to --r-repeat-max-n (median reported); 1 above it")
     ap.add_argument("--r-repeat-max-n", type=int, default=100000)
     ap.add_argument("--reuse-r-from", default=None,
@@ -187,8 +221,22 @@ def main():
         sys.exit(1)
     env = dict(platform=platform.platform(), processor=platform.processor(), cpu_count=os.cpu_count(),
                python=sys.version.split()[0], date=time.strftime("%Y-%m-%d %H:%M"),
-               threads=a.threads or "default (all)", python_repeats=a.repeats,
-               r_repeats=f"{a.r_repeats} up to n = {a.r_repeat_max_n:,}, 1 above")
+               threads_requested=a.threads or "default (all logical CPUs)",
+               protocol=(f"{a.repeats} fresh processes per cell and package (R: 1 above "
+                         f"n = {a.r_repeat_max_n:,}); per process one first call and {a.steady} "
+                         "steady-state calls (R above that size: first call only); calls under "
+                         "0.1 s batched; randomized method order and package order"))
+    try:
+        from threadpoolctl import threadpool_info
+        env["python_thread_pools"] = threadpool_info()
+    except Exception as e:
+        env["python_thread_pools"] = f"threadpoolctl unavailable: {e}"
+    try:
+        import numba
+        env["numba_threading_layer_config"] = numba.config.THREADING_LAYER
+        env["numba_num_threads"] = numba.config.NUMBA_NUM_THREADS
+    except Exception:
+        pass
     if platform.system() == "Windows":
         try:
             cpu = subprocess.run(["powershell", "-NoProfile", "-Command",
@@ -227,69 +275,105 @@ def main():
         parts = v.stdout.strip().split("|")
         if len(parts) == 3:
             env.update(R=parts[0], MatchIt=parts[1], optmatch=parts[2])
+        si = subprocess.run([rscript, "-e", "suppressMessages(library(MatchIt)); print(sessionInfo())"],
+                            capture_output=True, text=True)
+        env["r_sessionInfo"] = si.stdout
     (RES / "environment.json").write_text(json.dumps(env, indent=2))
     print(json.dumps(env, indent=2))
 
     rows = []
     failed = {"py": set(), "r": set()}
+    rng = np.random.default_rng(a.seed)
+    import hashlib
+    env["data_sha256"] = {}
+    for n in a.sizes:
+        csv = DATA / f"sim_{n}.csv"
+        env["data_sha256"][csv.name] = hashlib.sha256(csv.read_bytes()).hexdigest()
+    (RES / "environment.json").write_text(json.dumps(env, indent=2))
     for n in a.sizes:
         csv = DATA / f"sim_{n}.csv"
         treat = pd.read_csv(csv, usecols=["treat"])["treat"].values
-        for key in a.methods:
+        keys = [a.methods[i] for i in rng.permutation(len(a.methods))]   # randomized block order
+        for key in keys:
             rec = dict(n=n, method=key)
             results = {}
-            for lib in ("py", "r"):
-                reuse_here = a.reuse_r or (reuse_dir is not None and n > a.reuse_r_above)
-                if lib == "r" and reuse_here:
-                    pr = prev_rows.get((n, key), {})
-                    rec["r_status"] = pr.get("r_status", "skipped")
-                    if rec["r_status"] == "ok":
-                        rec["r_seconds"] = pr["r_seconds"]
-                        rec["r_matched"] = pr.get("r_matched")
-                        rf = (reuse_dir / "raw" if reuse_dir is not None else RAW) / f"r_{key}_{n}.json"
-                        if rf.exists():
-                            results["r"] = json.loads(rf.read_text())
-                    continue
-                if lib == "r" and not rscript:
-                    rec["r_status"] = "skipped"
-                    continue
+            obs = {"py": [], "r": []}
+            reuse_here = (a.reuse_r or (reuse_dir is not None and n > a.reuse_r_above)) and \
+                (n, key) in prev_rows
+            if reuse_here or a.skip_r or not rscript:
+                pr = prev_rows.get((n, key), {}) if reuse_here else {}
+                rec["r_status"] = pr.get("r_status", "skipped") if reuse_here else "skipped"
+                if reuse_here:
+                    rec["r_source"] = f"reused: {env.get('r_results_from', 'earlier run')}"
+                    for c in ("r_first_seconds", "r_steady_seconds", "r_first_all", "r_steady_all",
+                              "r_cpu_ratio", "r_process_seconds", "r_matched", "r_censored_call_seconds"):
+                        if c in pr and pd.notna(pr[c]):
+                            rec[c] = pr[c]
+                    if "r_first_seconds" not in rec and pr.get("r_status") == "ok":
+                        rec["r_first_seconds"] = pr.get("r_seconds")       # older runs: one call
+                    rf = (reuse_dir / "raw" if reuse_dir is not None else RAW) / f"r_{key}_{n}.json"
+                    if rf.exists() and pr.get("r_status") == "ok":
+                        results["r"] = json.loads(rf.read_text())
+            plan = []
+            for rep in range(a.repeats):
+                libs = ["py", "r"] if rng.random() < 0.5 else ["r", "py"]
+                for lib in libs:
+                    if lib == "r" and ("r_status" in rec or (rep > 0 and n > a.r_repeat_max_n)):
+                        continue
+                    plan.append(lib)
+            for lib in plan:
                 if key in failed[lib]:
-                    rec[f"{lib}_status"] = "not run (failed at smaller n)"
+                    rec[f"{lib}_status"] = rec.get(f"{lib}_status") or "not run (failed at smaller n)"
+                    continue
+                if rec.get(f"{lib}_status", "ok") != "ok":
                     continue
                 out = RAW / f"{lib}_{key}_{n}.json"
+                steady = a.steady if (lib == "py" or n <= a.r_repeat_max_n) else 0
                 if lib == "py":
-                    cmd = [sys.executable, str(HERE / "bench_py.py"), str(csv), key, str(out), str(a.repeats)]
-                    reps = 1
+                    cmd = [sys.executable, str(HERE / "bench_py.py"), str(csv), key, str(out), str(steady)]
                 else:
-                    cmd = [rscript, str(HERE / "bench_r.R"), str(csv), key, str(out)]
-                    reps = a.r_repeats if n <= a.r_repeat_max_n else 1
-                secs = []
-                for _ in range(reps):
-                    status, wall, msg = run(cmd, a.timeout)
-                    if status != "ok":
-                        break
-                    res = json.loads(out.read_text())
-                    secs.append(res["seconds"])
-                rec[f"{lib}_status"] = status if status == "ok" else f"{status} {msg}".strip()
-                if status == "ok":
-                    if lib == "r":
-                        res["all_seconds"] = secs
-                        res["seconds"] = float(np.median(secs))
-                    rec[f"{lib}_seconds"] = res["seconds"]
-                    rec[f"{lib}_all_seconds"] = " ".join(f"{v:.4f}" for v in res.get("all_seconds", secs))
-                    if lib == "py" and "first_call_seconds" in res:
-                        rec["py_first_call_seconds"] = res["first_call_seconds"]
-                    rec[f"{lib}_matched"] = res["n_matched"]
-                    results[lib] = res
-                else:
+                    cmd = [rscript, str(HERE / "bench_r.R"), str(csv), key, str(out), str(steady)]
+                status, wall, msg, err, ran = run(cmd, a.timeout, progress=str(out) + ".progress")
+                if status != "ok":
+                    rec[f"{lib}_status"] = f"{status} {msg}".strip()
+                    if ran is not None:
+                        rec[f"{lib}_censored_call_seconds"] = ran
+                    (RAW / f"{lib}_{key}_{n}.stderr.txt").write_text(err or "")
                     failed[lib].add(key)
-            if "py_seconds" in rec and "r_seconds" in rec:
-                rec["speedup"] = rec["r_seconds"] / max(rec["py_seconds"], 1e-9)
+                    continue
+                res = json.loads(out.read_text())
+                res["process_seconds"] = wall
+                obs[lib].append(res)
+                rec[f"{lib}_status"] = "ok"
+                results[lib] = res
+            for lib in ("py", "r"):
+                o = obs[lib]
+                if not o:
+                    continue
+                first = [r["first_seconds"] for r in o]
+                st = [v for r in o for v in r.get("steady_seconds", [])]
+                cpu = [r["first_cpu"] / r["first_seconds"] for r in o if r["first_seconds"] > 0]
+                rec[f"{lib}_first_seconds"] = float(np.median(first))
+                rec[f"{lib}_first_all"] = " ".join(f"{v:.4f}" for v in first)
+                if st:
+                    rec[f"{lib}_steady_seconds"] = float(np.median(st))
+                    rec[f"{lib}_steady_all"] = " ".join(f"{v:.4f}" for v in st)
+                rec[f"{lib}_cpu_ratio"] = float(np.median(cpu)) if cpu else np.nan
+                rec[f"{lib}_process_seconds"] = float(np.median([r["process_seconds"] for r in o]))
+                rec[f"{lib}_import_seconds"] = float(np.median([r["import_seconds"] for r in o]))
+                rec[f"{lib}_matched"] = o[-1]["n_matched"]
+                if lib == "r":
+                    rec["r_source"] = "this run"
+            if rec.get("py_first_seconds") and rec.get("r_first_seconds"):
+                rec["speedup_first"] = rec["r_first_seconds"] / rec["py_first_seconds"]
+            if rec.get("py_steady_seconds") and rec.get("r_steady_seconds"):
+                rec["speedup_steady"] = rec["r_steady_seconds"] / rec["py_steady_seconds"]
             rec["agreement"] = compare(key, results.get("py"), results.get("r"), treat)
             rows.append(rec)
-            print(f"n={n:>8} {key:16s} py={rec.get('py_seconds', float('nan')):9.3f}s "
-                  f"R={rec.get('r_seconds', float('nan')):9.3f}s  {rec.get('r_status', '')[:40]:40s} {rec['agreement']}",
-                  flush=True)
+            print(f"n={n:>8} {key:18s} py first/steady={rec.get('py_first_seconds', np.nan):8.3f}/"
+                  f"{rec.get('py_steady_seconds', np.nan):8.3f}s R first/steady="
+                  f"{rec.get('r_first_seconds', np.nan):8.3f}/{rec.get('r_steady_seconds', np.nan):8.3f}s "
+                  f"{str(rec.get('r_status', ''))[:30]:30s} {rec['agreement']}", flush=True)
             pd.DataFrame(rows).to_csv(RES / "results.csv", index=False)
     df = pd.DataFrame(rows)
     write_report(df, env)
@@ -307,30 +391,26 @@ def write_report(df, env):
              + (f", {env['ram_gb']} GB RAM" if "ram_gb" in env else "") + f"; {env.get('platform')}",
              f"Software: fastmatchit {env.get('fastmatchit')}, Python {env.get('python')}, numba {env.get('numba')}; "
              f"{env.get('R', 'R not run')}, MatchIt {env.get('MatchIt', '')}, optmatch {env.get('optmatch', '')}",
-             f"Date: {env.get('date')}"
-             + (f"; R MatchIt results reused from the {env['r_results_from']}" if env.get("r_results_from") else ""),
-             "",
-             f"Threads: {env.get('threads')}. Python runs per cell: {env.get('python_repeats')} (median); "
-             f"R runs per cell: {env.get('r_repeats')} (median).", "",
-             "Times are seconds for one `matchit()` call, including propensity score estimation "
-             "(the `summary` row times `summary()` alone). Python times are the median of repeated runs "
-             "after a warm-up that compiles the Numba kernels. Data loading is excluded.", "",
-             "| n | method | fastmatchit (s) | R MatchIt (s) | speedup | agreement |", "|---|---|---|---|---|---|"]
+             f"Date: {env.get('date')}. Threads requested: {env.get('threads_requested')}.",
+             f"Protocol: {env.get('protocol')}.", "",
+             "Seconds per call (median). 'first' = first call in a fresh process; 'steady' = later "
+             "calls in the same process. cpu/wall = CPU time over wall time of the first call. "
+             "Speedups use first calls (R above 100,000 units has first calls only).", "",
+             "| n | method | py first | py steady | py cpu/wall | R first | R steady | R source | "
+             "speedup (first) | agreement |", "|---|---|---|---|---|---|---|---|---|---|"]
     for _, r in df.iterrows():
-        rs = fmt_s(r.get("r_seconds")) if r.get("r_status") == "ok" else str(r.get("r_status", ""))
-        ps = fmt_s(r.get("py_seconds")) if r.get("py_status") == "ok" else str(r.get("py_status", ""))
-        sp = f"{r['speedup']:.0f}x" if isinstance(r.get("speedup"), float) and np.isfinite(r["speedup"]) else ""
-        lines.append(f"| {int(r['n']):,} | {r['method']} | {ps} | {rs} | {sp} | {r.get('agreement', '') or ''} |")
+        def g(c):
+            v = r.get(c)
+            return "" if v is None or (isinstance(v, float) and np.isnan(v)) else v
+        rs = fmt_s(g("r_first_seconds") or None) if r.get("r_status") == "ok" else str(r.get("r_status", ""))
+        ps = fmt_s(g("py_first_seconds") or None) if r.get("py_status") == "ok" else str(r.get("py_status", ""))
+        sp = g("speedup_first")
+        sp = f"{sp:.1f}x" if sp != "" else ""
+        cr = g("py_cpu_ratio")
+        lines.append(f"| {int(r['n']):,} | {r['method']} | {ps} | {fmt_s(g('py_steady_seconds') or None)} | "
+                     f"{'' if cr == '' else f'{cr:.2f}'} | {rs} | {fmt_s(g('r_steady_seconds') or None)} | "
+                     f"{g('r_source')} | {sp} | {g('agreement')} |")
     (RES / "results.md").write_text("\n".join(lines) + "\n")
-    try:
-        from plot_speed import plot_speed
-        rr = RES / "r_rerun.csv"
-        if not rr.exists() and (HERE / "results" / "r_rerun.csv").exists():
-            rr = HERE / "results" / "r_rerun.csv"
-        plot_speed(df, pd.read_csv(rr) if rr.exists() else None,
-                   path_png=RES / "speed.png", path_pdf=RES / "speed.pdf")
-    except Exception as e:  # plotting is optional
-        print("plot skipped:", e)
     print("\nWrote", RES / "results.md")
 
 

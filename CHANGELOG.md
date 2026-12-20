@@ -1,5 +1,97 @@
 # Changelog
 
+## 0.1.6 (2026-12-19)
+
+* **Fixed: infeasible optimal pair matching was reported as optimal.** With antiexact
+  restrictions or infinite distances that violate Hall's condition, the solver dropped rows,
+  priced the rest and reported `optimal` with a zero gap. It now returns the largest possible
+  matching of minimum cost at that size, solved on the complete set of allowed pairs, with the
+  status `optimal (maximum partial matching)`, `n_required`/`n_matched` and a warning.
+  Infeasible constrained full matching is flagged as `infeasible (partial matching returned)`.
+* **Fixed: tie breaking could raise the cost.** The fewest-edge search used edges within the
+  certification tolerance and could replace a zero-cost cover by one costing 1e-10. A
+  secondary design is now accepted only if its cost does not exceed the primary cost beyond
+  rounding, with a retry on exact ties. The secondary search is documented as limited to the
+  candidate graph.
+* **Fixed: dense constrained full matching lost small costs.** The bonus that keeps required
+  slots filled swamped distances of order 2^-60; distances are now normalized first.
+* **Certificates report a lower bound** (`lower_bound` in `solver_info`), and the returned
+  design is checked against it after tie breaking. The search for omitted arcs in constrained
+  full matching is repeated with a larger per-unit limit when filtering arcs already in the
+  graph could hide a violation.
+* **`estimate_effect()` refuses nonestimable contrasts** (checked against the row space of the
+  weighted design before aliased columns are dropped) and adds `vcov="CR2"`: the bias-reduced
+  cluster-robust estimator with Satterthwaite degrees of freedom, as in clubSandwich, which is
+  now the default for matched sets. `vcov="cluster"` keeps the HC1 estimator of MatchIt's
+  vignette. A coverage study (benchmark/inference) motivates the change.
+* **`ratio` is now ignored with a warning** for methods that do not use it, like the other
+  general arguments, as in MatchIt.
+* **Validation ledger:** balance tables compared by row and column name; structure must be
+  available to be "identical"; subclass-companion differences counted; R-side distances for
+  covariate-distance ties (tests/validation/r_ties.R); errors compared by documented condition;
+  the grid and the stored R results must have exactly the same keys.
+* **Stochastic comparison:** 30 seeds; balance rows selected by name (a covariate was dropped
+  in some rows before); the stale cardinality row replaced.
+* **Benchmarks and replication:** the competitor benchmark uses the same protocol for every
+  package (fresh processes, first and steady calls) and its launcher is fixed and tested; the
+  replication driver fails when a worker records a failure or a cell is missing, and its quick
+  mode allows enough time for R's full matching; tables and quoted numbers are generated from
+  the stored results (replication/make_tables.py).
+* **License terms clarified:** files translated from Matching (GPL-3, version 3 only) are
+  GPL-3.0-only; the license expression is `GPL-3.0-or-later AND GPL-3.0-only`.
+
+* **Fixed: full matching could miss an available optimum.** A fixed per-edge tie-breaking
+  penalty of 1e-12 made the result depend on the scale of the distances (with distances
+  around 1e-13, a cover of cost 1e-13 was returned instead of a zero-cost cover). Optimal and
+  full matching now optimize the original distances and break ties lexicographically
+  (fewest edges or arcs among the optimal solutions, found on the zero-reduced-cost edges).
+  Results are invariant to rescaling the distances. On data with tied scores a different, equally
+  optimal, full match can be returned than in 0.1.5 (for example on the LaLonde data: same
+  total distance, ATT 1891 instead of 1907).
+* **Optimality certificates are explicit.** Every optimal, full and cardinality subproblem
+  records its status, objective, smallest reduced cost, duality gap, tolerance and rounds in
+  `MatchIt.solver_info`. Tolerances are relative to the largest candidate distance. A
+  subproblem that cannot be certified (numerical failure or the round limit) raises
+  `fastmatchit.CertificationWarning` instead of being returned silently. The constrained
+  flow solver now scales costs before calling HiGHS and checks complementary slackness
+  correctly. Cardinality matching that reaches its time limit is reported with its MIP gap.
+* **Fixed: the one-thread setting was ignored by KD-tree queries** (`workers=-1`) in
+  Mahalanobis nearest neighbor, optimal, full and quick matching. All parallel code now uses
+  `fastmatchit.set_num_threads()` / `FASTMATCHIT_NUM_THREADS` (also `NUMBA_NUM_THREADS`,
+  `OMP_NUM_THREADS`), including random forests.
+* **Fixed: the KD-tree path of multivariate nearest neighbor matching broke exact ties
+  differently from the scan path.** Both now use the same total order (distance, then scan
+  rank gap, then side), and the tree path re-queries when ties may extend beyond its candidate
+  list.
+* **Options are validated.** Unknown keyword arguments raise an error with a suggestion
+  (`max_contorls` -> `max_controls`); options that do not apply to the method, unsupported
+  solver choices and invalid values (for example `tol=-1`) are rejected. The options used are
+  in `MatchIt.options`.
+* **Inference guards in `estimate_effect()`.** Cluster-robust standard errors with fewer than
+  two clusters are refused; fewer than 20 clusters or leverage-one observations give a warning;
+  a negative or zero contrast variance gives no standard error, test or interval (with a
+  warning) instead of being truncated to zero; no residual degrees of freedom is an error. The
+  result now holds the contrast vector, the cluster counts, the residual degrees of freedom and
+  any notes.
+* **GLM accuracy.** Ill-conditioned or rank-deficient propensity score designs are solved by an
+  orthogonal method (SVD, or blockwise QR for large data) instead of the normal equations, with
+  a warning. As in R's `glm.fit`, a first iteration without valid fitted values is an error, and
+  fitted probabilities of 0 or 1 give a warning.
+* An empty cardinality match is an error. Zero-variance variance ratios no longer emit a
+  division warning.
+* Source code is ASCII only.
+* **License corrected to GPL-3.0-or-later**: `_quick.py` and `_genetic.py` translate code from
+  R packages licensed GPL (>= 3) and GPL-3 (quickmatch, scclust, Matching).
+  `docs/PROVENANCE.md` lists every translated source and bundled dataset with its license.
+* The source distribution includes the tests with their R reference results, the R scripts
+  that generate them, the benchmark scripts, the replication script and the documentation.
+* Validation: a case ledger classifies every comparison with R (identical, equal weights with
+  other pairs, tie at the first divergence with a trace, lower/equal total distance, different
+  retention, same error, unresolved); pairs and subclasses are compared, not only weights.
+  New configurations: negative covariate calipers, `unit_id`, log and Cauchit links (250
+  comparisons). Effect estimates are checked against `marginaleffects::avg_comparisons()` on
+  identical matched sets.
+
 ## 0.1.5 (2026-12-15)
 
 * Formulas accept R's `.` for every column except the treatment, with `- name` to remove

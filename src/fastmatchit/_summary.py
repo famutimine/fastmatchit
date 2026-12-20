@@ -195,7 +195,9 @@ def bal1var(x, t, ww=None, s_weights=None, subclass=None, mm=None, focal_idx=Non
     if bin_var:
         out[4] = out[5] = abs(md)
     elif not too_small:
-        out[3] = _wvar(x[i1], bin_var, ww[i1]) / _wvar(x[i0], bin_var, ww[i0])
+        v1, v0 = _wvar(x[i1], bin_var, ww[i1]), _wvar(x[i0], bin_var, ww[i0])
+        with np.errstate(divide="ignore", invalid="ignore"):   # zero control variance: Inf/NaN as in R
+            out[3] = np.float64(v1) / np.float64(v0)
         out[4], out[5] = qqsum(x, t, ww, standardize=standardize)
     return out
 
@@ -347,7 +349,7 @@ def summary_matchit(m, interactions=False, addlvariables=None, standardize=True,
                 x2 = Xv[:, i] * Xv[:, j]
                 if np.all(np.abs(x2) < SQEPS) or np.all(np.abs(x2 - Xv[:, i]) < SQEPS):
                     continue
-                nm = f"{cols[i]}²" if i == j else f"{cols[i]} * {cols[j]}"
+                nm = f"{cols[i]}\u00b2" if i == j else f"{cols[i]} * {cols[j]}"
                 vars_.append((nm, (lambda x2=x2: x2)))
     if m.distance is not None:
         vars_ = [("distance", (lambda: m.distance.values))] + vars_
