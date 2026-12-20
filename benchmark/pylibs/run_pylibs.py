@@ -40,6 +40,8 @@ LIB_METHODS = {
     "psmpy": ["nearest", "nearest_replace"],
     "pysmatch": ["nearest", "nearest_replace"],
     "causalml": ["nearest", "nearest_ratio2", "nearest_replace"],
+    "match-stream": ["nearest", "nearest_caliper", "nearest_ratio2", "nearest_replace",
+                     "nearest_exact", "nearest_mahal", "cem"],
 }
 COVS = ["x1", "x2", "x3", "x4", "x5", "x6", "b1"]
 
@@ -64,7 +66,8 @@ def max_abs_smd(d, w):
 def versions():
     v = {"python": sys.version.split()[0], "platform": platform.platform()}
     for mod, name in [("fastmatchit", "fastmatchit"), ("pymatchit", "pymatchit-causal"),
-                      ("cohortmatch", "cohortmatch"), ("psmpy", "psmpy"), ("pysmatch", "pysmatch"), ("causalml", "causalml")]:
+                      ("cohortmatch", "cohortmatch"), ("psmpy", "psmpy"), ("pysmatch", "pysmatch"), ("causalml", "causalml"),
+                      ("match_stream", "match-stream")]:
         try:
             from importlib.metadata import version
             v[name] = version(name)

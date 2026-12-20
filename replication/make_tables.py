@@ -458,7 +458,22 @@ matching uses all covariates (6, or 20) and was run at 100{{,}}000 units only.}}
 
 LIBS = [("fastmatchit", "\\pkg{fastmatchit}"), ("pymatchit-causal", "\\pkg{pymatchit-causal}"),
         ("cohortmatch", "\\pkg{cohortmatch}"), ("psmpy", "\\pkg{psmpy}"),
-        ("pysmatch", "\\pkg{pysmatch}"), ("causalml", "\\pkg{causalml}")]
+        ("pysmatch", "\\pkg{pysmatch}"), ("causalml", "\\pkg{causalml}"),
+        ("match-stream", "\\pkg{match-stream}")]
+
+
+def stderr_text(stored, lib, n, key="nearest"):
+    """Error output of the first process of a cell, from the stored archives."""
+    import tarfile
+    for arc in ("pylibs_stderr.tgz", "match_stream_stderr.tgz"):
+        f = stored / "pylibs" / arc
+        if not f.exists():
+            continue
+        with tarfile.open(f) as t:
+            for m in t.getmembers():
+                if m.name.endswith(f"{lib}_{key}_{n}_p0.stderr.txt"):
+                    return t.extractfile(m).read().decode("utf-8", "replace")
+    return ""
 
 
 def table7(stored, N):
@@ -473,8 +488,12 @@ def table7(stored, N):
             r = g.iloc[0]
             if r.status != "ok":
                 st = str(r.status)
-                st = "timeout" if st.startswith("timeout") else ("out of memory" if "memory" in st
-                                                                  else ("not attempted" if st.startswith("not attempted") else "failed"))
+                err = stderr_text(stored, lib, n)
+                if "limit" in err and "memory" in err and "Unable to allocate" not in err:
+                    st = "declined by the package (memory limit)"
+                else:
+                    st = "timeout" if st.startswith("timeout") else ("out of memory" if "memory" in st
+                                                                      else ("not attempted" if st.startswith("not attempted") else "failed"))
                 rows.append(f"{num(n)} & {lab} & \\multicolumn{{6}}{{l}}{{{st}}} \\\\")
                 continue
             vs = str(r.get("vs_R", ""))
@@ -486,7 +505,8 @@ def table7(stored, N):
         rows.append("\\addlinespace")
     rows = rows[:-1]
     vers = ", ".join(f"\\pkg{{{k}}}~{v}" for k, v in env.items()
-                     if k not in ("python", "platform", "date") and v and "not installed" not in str(v))
+                     if k not in ("python", "platform") and not k.startswith("date") and v
+                     and "not installed" not in str(v))
     N["PylibsVersions"] = vers
     pp = stored / "pylibs" / "per_process.csv"
     if pp.exists():
