@@ -157,3 +157,31 @@ with warnings.catch_warnings():
     m = fm.matchit("treat ~ x1 + x2", data=d, method="full", distance="mahalanobis")
 [r["status"] for r in m.solver_info]
 ```
+
+## More examples
+
+k:k coarsened exact matching (within each stratum, pairs are formed by distance and the
+surplus units are dropped, so every stratum keeps equal numbers of treated and controls):
+
+```python
+m = fm.matchit(f, data=lalonde, method="cem", k2k=True)
+m.summary(un=False).nn.loc[["Matched", "Unmatched"]]   # 50 treated and 50 controls matched
+```
+
+Subclassification with sparse subclasses: `min_n` moves units between neighboring subclasses
+until each has at least `min_n` units of each group; with `subclass=20` on the LaLonde data
+the smallest subclass has 10 units.
+
+```python
+m = fm.matchit(f, data=lalonde, method="subclass", subclass=20, min_n=2)
+m.subclass.value_counts().min()
+```
+
+Limited reuse of controls: with replacement, `reuse_max=2` allows each control to be used at
+most twice; the control weights then reflect the number of uses.
+
+```python
+m = fm.matchit(f, data=lalonde, method="nearest", replace=True, reuse_max=2)
+gm = m.get_matches()                         # one row per use of a control
+m.estimate_effect("re78", data=gm)           # two-way clustering on subclass and id
+```

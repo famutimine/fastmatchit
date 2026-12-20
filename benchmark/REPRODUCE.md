@@ -112,11 +112,20 @@ macOS or Linux:
 
     uv venv .venv-pylibs && uv pip install --python .venv-pylibs/bin/python -e . -r benchmark/pylibs/requirements-pylibs.txt
     .venv-pylibs/bin/python -m ensurepip && .venv-pylibs/bin/python -m pip install pysmatch==2.3.0
-    .venv-pylibs/bin/python benchmark/pylibs/run_pylibs.py
+    .venv-pylibs/bin/python benchmark/pylibs/run_pylibs.py --r-raw benchmark/results/raw
+
+Every package runs under the same protocol: three fresh processes per cell, the first call and
+up to two later calls timed in each, a 600-second limit per process, sizes 1,000 to 100,000.
+`--r-raw` points to the R results of step 1 for the agreement column. The paper's run used
+`--r-raw` with the R results of its main run.
 
 pysmatch is installed with pip because its wheel contains a duplicated file that uv refuses.
 
 Results: `benchmark/pylibs/results_pylibs/`.
+
+## Coverage of effect intervals (fastmatchit only, about a minute)
+
+    python benchmark/inference/effect_coverage.py results_inference --reps 10000
 
 ## Independent check of full matching optimality
 

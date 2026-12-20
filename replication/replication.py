@@ -6,17 +6,19 @@ Inference in Python".
   Part 2  Agreement with R MatchIt: the case ledger over 250 configurations on 5 datasets,
           from the stored R reference results (Section 5, Table 2), and the test suite that
           enforces it. With --run-r the R references are rebuilt first.
-  Part 3  Solver, tie, thread, GLM and effect-estimation tests (Sections 3 and 5).
-  Part 4  Speed against R MatchIt on simulated data, 1,000 to 100,000 units (Table 3 and
+  Part 3  Solver, tie, thread, GLM and effect-estimation tests (Sections 3 and 5) and the
+          coverage study of Table 4 (2,000 outcome vectors per design with --quick).
+  Part 4  Speed against R MatchIt on simulated data, 1,000 to 100,000 units (Table 5 and
           Figure 3 up to 100,000 units). Needs R with MatchIt and optmatch; without R only
           fastmatchit is timed.
-  Part 5  fastmatchit alone at the largest size of Table 3 (1,000,000 units).
+  Part 5  fastmatchit alone at the largest size of Table 5 (1,000,000 units).
 
 Usage (from the repository root):
     pip install -r replication/requirements-replication.txt
     python replication/replication.py                 # all parts (about 1.5 hours with R)
     python replication/replication.py --quick         # smaller sizes, about 30 minutes
-    python replication/replication.py --tables-only   # tables and Figure 3 from stored results
+    python replication/replication.py --tables-only   # tables, quoted numbers and Figure 3
+                                                      # from the stored results
     python replication/replication.py --parts 1 2     # selected parts
 
 Outputs go to replication/output/. The script stops with a nonzero exit code when any part
@@ -178,12 +180,16 @@ def part2(run_r):
 
 # --------------------------------------------------------------------------- part 3
 
-def part3():
-    log("Part 3: solver, tie, thread, GLM and effect tests")
+def part3(reps=10000):
+    log("Part 3: solver, tie, thread, GLM, effect and replication-driver tests")
     tests = ["test_solver.py", "test_ties.py", "test_threads.py", "test_glm.py",
-             "test_effect.py", "test_parity.py", "test_formula_dot.py", "test_docs.py"]
+             "test_effect.py", "test_parity.py", "test_formula_dot.py", "test_docs.py",
+             "test_replication.py"]
     run("part 3", [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                    *[ROOT / "tests" / t for t in tests]], "part3_pytest_log.txt")
+    log(f"Part 3b: coverage of effect intervals on fixed matched designs (Table 4), {reps} draws")
+    run("part 3", [sys.executable, ROOT / "benchmark" / "inference" / "effect_coverage.py",
+                   OUT / "table4", "--reps", reps], "part3_coverage_log.txt")
 
 
 # --------------------------------------------------------------------------- part 4
@@ -192,7 +198,7 @@ def part4(sizes, timeout, repeats):
     log(f"Part 4: speed against R MatchIt, sizes {sizes}")
     bench = ROOT / "benchmark"
     rs = find_rscript()
-    res = OUT / "table4"
+    res = OUT / "table5"
     cmd = [sys.executable, bench / "run_benchmark.py", "--sizes", *sizes, "--threads", "1",
            "--repeats", repeats, "--timeout", timeout, "--results", res]
     cmd += ["--rscript", rs] if rs else ["--skip-r"]
@@ -245,29 +251,34 @@ def part5(n):
             out.unlink()
             log(f"  {key:24s} first {rows[-1]['first_seconds']:8.2f} s, "
                 f"steady {rows[-1]['steady_seconds']:8.2f} s")
-    pd.DataFrame(rows).to_csv(OUT / f"table4_fastmatchit_n{n}.csv", index=False)
+    pd.DataFrame(rows).to_csv(OUT / f"table5_fastmatchit_n{n}.csv", index=False)
 
 
 # --------------------------------------------------------------------------- stored results
 
 def tables_only():
-    """Tables 2 to 7 and Figure 3 from the stored results in benchmark/results_paper."""
-    log("Tables and Figure 3 from stored results")
+    """Tables 2 to 8, the numbers quoted in the text and Figure 3 from the stored results in
+    benchmark/results_paper (LaTeX fragments in output/tables, data files beside them)."""
+    log("Tables, quoted numbers and Figure 3 from stored results")
     sys.path.insert(0, str(ROOT / "benchmark"))
     from plot_paper_figure import draw
     draw(STORED, OUT / "figure3_speed.pdf")
+    run("tables", [sys.executable, ROOT / "replication" / "make_tables.py", OUT / "tables",
+                   "--stored", STORED], "tables_log.txt")
     for name, sub in [("table2_ledger_windows", "validation/windows/validation_ledger.csv"),
                       ("table2_summary_windows", "validation/windows/validation_summary.csv"),
                       ("table2_ledger_linux", "validation/linux/validation_ledger.csv"),
                       ("table2_summary_linux", "validation/linux/validation_summary.csv"),
                       ("table3_stochastic_python", "stochastic/stochastic_python.csv"),
                       ("table3_stochastic_r", "stochastic/stochastic_r.csv"),
-                      ("table4_one_thread", "main_1thread/results.csv"),
-                      ("table4_all_threads", "main_mt/results.csv"),
-                      ("table4_cold_start", "cold_start/cold_start.csv"),
-                      ("table5_22M", "big/results_big.csv"),
-                      ("table6_regimes", "regimes/regimes.csv"),
-                      ("table7_pylibs", "pylibs/results.csv")]:
+                      ("table4_coverage", "inference/coverage.csv"),
+                      ("table5_one_thread", "main_1thread/results.csv"),
+                      ("table5_all_threads", "main_mt/results.csv"),
+                      ("table5_cold_start", "cold_start/cold_start.csv"),
+                      ("table6_22M", "big/results_big.csv"),
+                      ("table6_22M_effect_rerun", "big/results_effect.csv"),
+                      ("table7_regimes", "regimes/regimes.csv"),
+                      ("table8_pylibs", "pylibs/results.csv")]:
         f = STORED / sub
         if f.exists():
             shutil.copy(f, OUT / f"{name}.csv")
@@ -296,7 +307,7 @@ def main():
         if 2 in a.parts:
             part2(a.run_r)
         if 3 in a.parts:
-            part3()
+            part3(2000 if a.quick else 10000)
         if 4 in a.parts:
             # R's full matching at 10,000 units takes about 140 s per call; a process makes a
             # first call and up to two steady calls, so the limit allows for all three

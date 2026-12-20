@@ -2,7 +2,7 @@
 
     python replication/make_tables.py OUTDIR [--stored benchmark/results_paper]
 
-Writes one LaTeX fragment per table (table2_validation.tex ... table8_coverage.tex) and
+Writes one LaTeX fragment per table (table2_validation.tex ... table4_coverage.tex) and
 numbers.tex, a list of \\newcommand macros for every result quoted in the abstract and the
 text. The paper inputs these files, so a table or a quoted number cannot drift from the
 stored results. Rounding rule for times: integers at 10 seconds and above, one decimal from 1
@@ -40,6 +40,9 @@ def ratio(v):
 
 def num(v):
     return f"{int(v):,}".replace(",", "{,}")
+
+
+SPREAD = []
 
 
 class Numbers:
@@ -110,7 +113,7 @@ def table2(stored, N):
     return rf"""\begin{{table}}[t!]
 \centering
 \footnotesize
-\setlength{{\tabcolsep}}{{3pt}}
+\setlength{{\tabcolsep}}{{2.2pt}}
 \begin{{tabular}}{{lrrrrrrrrr}}
 \toprule
 Method & Identical & Equal & Tie at & Lower & Equal & Different & Both & Un- & Total \\
@@ -177,7 +180,7 @@ def table3(stored, N):
     body = "\n".join(lines)
     return rf"""\begin{{table}}[t!]
 \centering
-\footnotesize
+\scriptsize
 \setlength{{\tabcolsep}}{{3pt}}
 \begin{{tabular}}{{llrrrr}}
 \toprule
@@ -229,15 +232,15 @@ def table4(stored, N):
             rcell = sec(a.r_first_seconds)
             sp = ratio(a.speedup_first)
         elif "memory" in st:
-            rcell = "out of memory$^b$"
+            rcell = "memory$^b$"
         elif st.startswith("not run"):
-            rcell = "not attempted$^b$"
+            rcell = "--$^b$"
         else:
             rcell = st
         if k == "nearest_mahal":
             rr = rerun[(rerun.n == n) & (rerun.method == k)]
             if len(rr) and rr.iloc[0].r_status != "ok":
-                rcell = "process limit$^a$"
+                rcell = "limit$^a$"
         src = str(a.get("r_source", ""))
         mark = "$^c$" if st == "ok" and src.startswith("reused") else (
             "$^d$" if st == "ok" and src.startswith("follow") else "")
@@ -263,6 +266,25 @@ def table4(stored, N):
         N["MahalFiveR"] = sec(rr5.iloc[0].r_seconds)
         N["MahalFiveRatio"] = ratio(rr5.iloc[0].r_seconds / m5.py_first_seconds)
     N["MahalFivePy"] = sec(m5.py_first_seconds)
+    # process-to-process spread of the first-call speedup where both programs ran three
+    # processes (up to 100,000 units): every pairing of an R and a Python process
+    sp_rows = []
+    for _, r in one[(one.n <= 100000) & (one.r_status == "ok")].iterrows():
+        p_ = np.array([float(x) for x in str(r.py_first_all).split()])
+        q_ = np.array([float(x) for x in str(r.r_first_all).split()])
+        if len(p_) < 2 or len(q_) < 2:
+            continue
+        lr = np.log(q_[:, None] / p_[None, :]).ravel()
+        sp_rows.append(dict(n=int(r.n), method=r.method, python_processes=len(p_),
+                            r_processes=len(q_), ratio_min=float(np.exp(lr.min())),
+                            ratio_median=float(np.exp(np.median(lr))),
+                            ratio_max=float(np.exp(lr.max())),
+                            python_first_median=float(np.median(p_))))
+    sp = pd.DataFrame(sp_rows)
+    SPREAD.append(sp)
+    long_ = sp[sp.python_first_median >= 0.1]
+    spread = np.maximum(long_.ratio_max / long_.ratio_median, long_.ratio_median / long_.ratio_min)
+    N["SpeedSpread"] = f"{spread.max():.2f}"
     body = "\n".join(lines)
     return rf"""\begin{{table}}[t!]
 \centering
@@ -270,9 +292,10 @@ def table4(stored, N):
 \setlength{{\tabcolsep}}{{4pt}}
 \begin{{tabular}}{{lrrrrr}}
 \toprule
- & \multicolumn{{3}}{{c}}{{\pkg{{fastmatchit}}}} & \pkg{{MatchIt}} & Speedup \\
+ & \multicolumn{{3}}{{c}}{{\pkg{{fastmatchit}}}} & \pkg{{MatchIt}} & Speed- \\
 \cmidrule(lr){{2-4}}
-Method & first, 1 thread & steady, 1 thread & first, all CPUs & first & (first calls) \\
+ & first, & steady, & first, & first & up \\
+Method & 1 thread & 1 thread & all CPUs & & \\
 \midrule
 {body}
 \bottomrule
@@ -282,11 +305,11 @@ medians over three fresh processes for \pkg{{fastmatchit}}; one process for \pkg
 estimate of its process-to-process variation is available at this size. ``First'' is the first
 call in a new process (after import), ``steady'' the median of the later calls. Times are
 rounded to integers from 10 seconds, one decimal from 1 to 10 and two decimals below 1.
-$^a$The \pkg{{MatchIt}} process was stopped at its three-hour limit before the call finished; the
-call duration is not known more precisely.
-$^b$\pkg{{MatchIt}} ran out of memory at 100{{,}}000 units, where it allocates the dense
-$n_1 \times n_0$ distance matrix (14.9~GB) even with exact matching on 200 blocks, so larger sizes
-were not attempted.
+$^a$The \pkg{{MatchIt}} process was stopped at its three-hour limit (``limit'') before the call
+finished; the call duration is not known more precisely. Speedups: first-call ratios.
+$^b$\pkg{{MatchIt}} ran out of memory (``memory'') at 100{{,}}000 units, where it allocates the
+dense $n_1 \times n_0$ distance matrix (14.9~GB) even with exact matching on 200 blocks, so larger
+sizes were not attempted (``--'').
 $^c$A single \pkg{{MatchIt}} process from an earlier session on the same data, computer and
 package versions (run of 16 December 2026), reused rather than rerun.
 $^d$A single process from a follow-up run after a fix to the \proglang{{R}} output script.}}
@@ -348,7 +371,8 @@ Configuration & Time (s) & Matched units & \multicolumn{{2}}{{c}}{{Resident memo
 \end{{tabular}}
 \caption{{\label{{tab:big}} \pkg{{fastmatchit}} on 22{{,}}000{{,}}000 units (2{{,}}000{{,}}000 treated)
 with 20 covariates, one run per configuration. Times for \fct{{summary}} and
-\fct{{estimate\_effect}} exclude the preceding \fct{{matchit}} call. Memory is the resident set
+\fct{{estimate\_effect}} exclude the preceding \fct{{matchit}} call; the \fct{{estimate\_effect}} row
+comes from a rerun with the default CR2 standard error. Memory is the resident set
 size sampled every 50 milliseconds, so short peaks between samples can be missed; it is a
 measurement, not a guaranteed upper bound.}}
 \end{{table}}
@@ -530,11 +554,12 @@ def main():
     (out / "table3_stochastic.tex").write_text(t3)
     pd.DataFrame(card, columns=["dataset", "tols", "fastmatchit", "MatchIt"]).to_csv(
         out / "cardinality_sizes.csv", index=False)
-    (out / "table4_speed.tex").write_text(table4(stored, N))
-    (out / "table5_big.tex").write_text(table5(stored, N))
-    (out / "table6_regimes.tex").write_text(table6(stored, N))
-    (out / "table7_pylibs.tex").write_text(table7(stored, N))
-    (out / "table8_coverage.tex").write_text(table8(stored, N))
+    (out / "table5_speed.tex").write_text(table4(stored, N))
+    SPREAD[0].to_csv(out / "speed_process_spread.csv", index=False)
+    (out / "table6_big.tex").write_text(table5(stored, N))
+    (out / "table7_regimes.tex").write_text(table6(stored, N))
+    (out / "table8_pylibs.tex").write_text(table7(stored, N))
+    (out / "table4_coverage.tex").write_text(table8(stored, N))
     (out / "numbers.tex").write_text(N.tex())
     print(N.tex())
 

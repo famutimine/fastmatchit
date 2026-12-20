@@ -7,7 +7,7 @@ For the paper "fastmatchit: Fast and Scalable Matching for Causal Inference in P
 
 | Path | What it is |
 |---|---|
-| `replication/replication.py` | Reproduces Section 4, Tables 2 and 3, the solver and effect checks, and Table 4 and Figure 3 up to 100,000 units; `--tables-only` rebuilds all tables and Figure 3 from the stored results |
+| `replication/replication.py` | Reproduces Section 4, Tables 2 to 4, the solver and effect checks, and Table 5 and Figure 3 up to 100,000 units; `--tables-only` rebuilds all tables, the numbers quoted in the text and Figure 3 from the stored results |
 | `replication/requirements-replication.txt` | The pinned reference environment (Python 3.12.9) |
 | `tests/` | The test suite, with the stored R reference results (`tests/fixtures/`) and the scripts that build them (`tests/validation/make_reference.py`, `tests/effect_reference.R`) |
 | `tests/validation/ledger.py` | The case ledger of the comparison with R (Table 2) |
@@ -59,31 +59,33 @@ and genetic and cardinality matching (Table 3) with
 | Figures 1 and 2 | `figure1_love_plot.pdf`, `figure2_density.pdf` |
 | Table 2 | `table2/validation_summary.csv`, case ledger `table2/validation_ledger.csv` |
 | Table 3 | `table3/stochastic_python.csv` (and `stochastic_r.csv` with `--run-r`) |
+| Table 4 (coverage) | `table4/coverage.csv` |
 | Solver, tie, thread, GLM and effect checks | `part3_pytest_log.txt` |
-| Table 4 and Figure 3, up to 100,000 units | `table4/results.md`, `table4/results.csv` |
-| fastmatchit at the largest size | `table4_fastmatchit_n1000000.csv` (`n100000` with `--quick`) |
-| All tables from stored results (`--tables-only`) | `table2_*.csv` to `table7_pylibs.csv`, `figure3_speed.pdf` |
+| Table 5 and Figure 3, up to 100,000 units | `table5/results.md`, `table5/results.csv` |
+| fastmatchit at the largest size | `table5_fastmatchit_n1000000.csv` (`n100000` with `--quick`) |
+| All tables from stored results (`--tables-only`) | LaTeX tables and `numbers.tex` in `tables/`, data files `table2_*.csv` to `table8_pylibs.csv`, `figure3_speed.pdf` |
 
 Times depend on the computer.
 
 ## The full benchmark
 
-Table 4 at 500,000 and 1,000,000 units, the R runs with a three-hour limit, the start-up cost,
-Table 5 (22 million units), Table 6 (data regimes) and Table 7 (other Python packages) take
+Table 5 at 500,000 and 1,000,000 units, the R runs with a three-hour limit, the start-up cost,
+Table 6 (22 million units), Table 7 (data regimes) and Table 8 (other Python packages) take
 several hours, mostly waiting for R. `benchmark/REPRODUCE.md` gives the commands. The results
 reported in the paper are in `benchmark/results_paper/`:
 
 | Paper | Folder |
 |---|---|
-| Table 4, Figure 3 (one thread) | `main_1thread/` |
-| Table 4 (all logical CPUs) | `main_mt/` |
+| Table 5, Figure 3 (one thread) | `main_1thread/` |
+| Table 5 (all logical CPUs) | `main_mt/` |
 | R Mahalanobis runs with a three-hour limit | `r_rerun/` |
 | Start-up cost | `cold_start/` |
-| Table 5 (22 million units) | `big/` |
-| Table 6 (data regimes) | `regimes/` |
-| Table 7 (other Python packages) | `pylibs/` |
+| Table 6 (22 million units; `results_effect.csv`: rerun of `estimate_effect` with CR2) | `big/` |
+| Table 7 (data regimes) | `regimes/` |
+| Table 8 (other Python packages) | `pylibs/` |
 | Table 2 (Windows and Linux ledgers) | `validation/` |
 | Table 3 | `stochastic/` |
+| Table 4 (coverage of effect intervals) | `inference/` |
 | Effect references | `effect/` |
 
 Each folder holds the results table (`.csv`, and `.md` where produced), the software and
