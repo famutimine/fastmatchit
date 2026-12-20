@@ -205,7 +205,11 @@ with the degrees of freedom of `clubSandwich::linear_contrast()`. `"cluster"` us
 small-sample adjustment of `sandwich::vcovCL()`, the estimator in MatchIt's vignette, and accepts
 several cluster variables with `cluster=`. In a coverage study on fixed full-matching designs
 (benchmark/inference), HC1 intervals covered 75% to 92% of the time at the nominal 95% and CR2
-intervals 95.5% to 99.4%, which is why CR2 is the default. With `vcov="cluster"`, estimates and
+intervals 95.5% to 99.4%, which is why CR2 is the default. CR2 has limits: when a subclass
+is fitted exactly (for example the only control in a covariate cell), it cannot estimate that
+part of the variance, and `estimate_effect()` then withholds the standard error and interval
+with an explanation (`result.diagnostics["cr2_lost_variance_share"]` gives the share); very
+small Satterthwaite df (below 4) give a warning. With `vcov="cluster"`, estimates and
 standard errors are identical to R's `lm()` with `sandwich` standard errors followed by
 `marginaleffects::avg_comparisons()`. For R users, the equivalent R code is:
 
@@ -454,12 +458,15 @@ Optimal, full and cardinality matching report how each subproblem was solved:
 
 ```text
 m = fm.matchit(f, data=lalonde, method="full")
-m.solver_info[0]["status"]       # 'optimal', 'optimal (exact algorithm)', 'optimal (dense)',
+m.solver_info[0]["status"]       # 'optimal', 'optimal (exact algorithm)',
+                                 # 'optimal (exact assignment)', 'optimal (dense)',
                                  # 'optimal (maximum partial matching)', 'infeasible',
                                  # 'infeasible (partial matching returned)', 'not certified'
                                  # or 'time limit'
 m.solver_info[0]["tolerance"]    # certificate tolerance (relative to the largest distance)
-m.solver_info[0]["objective"] - m.solver_info[0]["lower_bound"]   # bound on the excess cost
+m.solver_info[0]["lower_bound"]  # Lagrangian lower bound on the optimum (None on exact
+                                 # branches without an LP bound; see "certificate")
+m.solver_info[0]["duality_gap"]  # objective - lower_bound: bound on the excess cost
 ```
 
 A result that could not be certified optimal raises `fm.CertificationWarning`; to stop instead,

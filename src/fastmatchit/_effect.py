@@ -406,7 +406,11 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         interval. ``"CR2"`` is the bias-reduced cluster-robust estimator of Bell and McCaffrey
         (2002) with a t interval on Satterthwaite degrees of freedom (Pustejovsky and Tipton
         2018), as in ``clubSandwich``; it is often better calibrated when a few subclasses
-        carry much of the weight.
+        carry much of the weight. CR2 cannot estimate the part of the variance carried by
+        residuals that the regression fits exactly within a subclass (for example the only
+        control in a covariate cell); when that part exceeds 1% of the variance, the estimate
+        is returned without standard error or interval, with an explanation, and
+        ``result.diagnostics`` gives the share. Degrees of freedom below 4 give a warning.
     cluster : str or list of str, optional
         Cluster variable(s) when ``vcov="cluster"``. Defaults to ``"subclass"``.
     interaction : bool

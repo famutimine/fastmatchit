@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.1.7 (2026-12-20)
+
+* **Fixed: estimability check depended on units.** A nonestimable contrast in a covariate
+  measured in very small units (1e-7 and below) passed the check because the test was absolute
+  on small columns. Estimability is now judged in equilibrated coordinates (unit-norm weighted
+  columns) with a rank-revealing factorization, on the ordinary and the large-data paths, with
+  zero columns handled explicitly. The outcome regression is also solved in equilibrated
+  coordinates.
+* **CR2 guard.** When a singular cluster block carries part of the contrast (for example a
+  covariate cell with a single control, which the interacted regression fits exactly), CR2
+  cannot estimate that part of the variance. If the unestimated share exceeds 1%, the estimate
+  is returned without standard error, test or interval, with an explanation; the share,
+  maximum leverage and smallest cluster are in `EffectResult.diagnostics`. CR2 df below 4 give a
+  warning; undefined df give no inference (no normal fallback).
+* **`EffectResult.to_frame()`** reports `statistic`, `distribution` and `df` instead of a column
+  named `z`; the few-cluster note no longer mentions normal intervals.
+* **Fixed: an invalid lower bound in constrained full matching.** The bound was the restricted LP
+  objective, which can exceed the optimum when distances span many orders of magnitude. It is now
+  the Lagrangian bound of the flow LP evaluated at the solver's node potentials, with arc
+  capacities, a deduction for omitted arcs (flow cap times tolerance) and a rounding allowance;
+  the result is labelled optimal only when the gap is within the stated allowance. Pair and
+  unconstrained full matching use the corresponding assignment bound. `duality_gap`,
+  `allowance` and `flow_cap` are reported.
+* **Exact slot assignment without a bonus.** Constrained full matching with at most one
+  treated unit per control is solved as a square assignment with filler rows, so no large bonus
+  can swamp small distances; the bonus remains only to recover a partial matching when the
+  constraints cannot be met. This branch, and the exact line algorithm, return no LP lower bound,
+  and `solver_info` says so (`lower_bound` is `None`, with a `certificate` note).
+* **Replication:** the driver fails on duplicate or nonfinite speed records, on stochastic
+  records with serialized errors or wrong case counts, and on missing R packages (preflight
+  `benchmark/check_r_packages.R`); `benchmark/install_r_packages.R` installs every R package used;
+  the generated tables are committed in `replication/tables/` and a test regenerates and compares
+  them; the competitor launcher records per-process designs (`per_process.csv`).
+* **Metadata:** the citation file and README badge use the concept DOI (the 0.1.3 DOI was left
+  over); the Zenodo metadata records GPL-3.0-only for the combined work with the component terms.
+
 ## 0.1.6 (2026-12-19)
 
 * **Fixed: infeasible optimal pair matching was reported as optimal.** With antiexact

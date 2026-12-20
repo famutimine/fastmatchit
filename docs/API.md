@@ -78,7 +78,7 @@ be certified optimal or a cardinality program stopped at its time limit.
 | `distance` | Scores (Series) or `None` |
 | `treat`, `discarded`, `s_weights`, `X` | Treatment, discarded flags, sampling weights, covariates |
 | `model` | Fitted score model |
-| `solver_info` | List of dicts, one per optimization subproblem: `status` (`optimal`, `optimal (exact algorithm)`, `optimal (dense)`, `optimal (maximum partial matching)`, `infeasible`, `infeasible (partial matching returned)`, `not certified`, `time limit`), `objective` (returned cost), `lower_bound` (dual bound after lowering potentials by the tolerance), `primary_objective`, `n_required` and `n_matched` (pair matching), `min_reduced_cost`, `duality_gap` or `complementary_slackness_error` or `mip_gap`, `tolerance`, `rounds`, `graph_edges`, `tie_break`, `message`. For `optimal`, the returned cost exceeds the optimum by at most `objective - lower_bound`. |
+| `solver_info` | List of dicts, one per optimization subproblem: `status` (`optimal`, `optimal (exact algorithm)`, `optimal (exact assignment)`, `optimal (dense)`, `optimal (maximum partial matching)`, `infeasible`, `infeasible (partial matching returned)`, `not certified`, `time limit`), `objective` (returned cost), `lower_bound` (a Lagrangian lower bound on the optimum of the complete problem, or `None` on branches that return no LP bound: the exact line algorithm and the exact slot assignment, whose `certificate` field says so), `duality_gap` (`objective - lower_bound`), `allowance` (constrained full matching: the gap below which the result is labelled optimal) and `flow_cap` (the most flow any feasible design sends across treated-control arcs), `primary_objective`, `n_required` and `n_matched` (pair matching), `min_reduced_cost`, `complementary_slackness_error` or `mip_gap`, `tolerance`, `rounds`, `graph_edges`, `tie_break`, `message`. When `lower_bound` is given, the returned cost exceeds the optimum by at most `duality_gap`. |
 | `options` | Method-specific options used |
 | `info`, `call`, `formula`, `estimand`, `method` | Descriptions of the call |
 
@@ -105,16 +105,25 @@ the standard error is `sqrt(c' V c)`.
 | `vcov` | `"auto"` | `"auto"`: CR2 clustered on `subclass` with a t interval (Satterthwaite df) without replacement, two-way HC1 on `subclass` and `id` for `get_matches()` output, HC3 otherwise. `"CR2"`: as `clubSandwich::vcovCR(type = "CR2")` with `linear_contrast()` df. `"cluster"`: HC1 as `sandwich::vcovCL()` with a normal interval (the estimator of MatchIt's vignette). Also `"HC0"` to `"HC3"`, `"const"` |
 | `cluster` | `"subclass"` | Cluster variable(s); several give multiway clustering |
 
-**Returns** `EffectResult` with `estimate`, `std_error`, `statistic`, `p_value`, `conf_low`,
-`conf_high`, `coefficients` (DataFrame), `contrast` (the vector `c`), `n_clusters`,
-`df_resid`, `notes`, and `to_frame()`.
+**Returns** `EffectResult` with `estimate`, `std_error`, `statistic` (estimate over standard
+error), `distribution` (`"t"` for CR2, `"normal"` otherwise), `df` (Satterthwaite df for CR2),
+`p_value`, `conf_low`, `conf_high`, `coefficients` (DataFrame), `contrast` (the vector `c`),
+`n_clusters`, `df_resid`, `notes`, `diagnostics` (for CR2: `cr2_lost_variance_share`,
+`max_leverage`, `smallest_cluster`, `df`) and `to_frame()` (columns `estimand`, `estimate`,
+`std_error`, `statistic`, `distribution`, `df`, `p_value`, the interval and `n`).
 
 **Errors and warnings.** `ValueError` for a contrast that is not estimable (a covariate
 collinear with its interaction or with other columns in a way that leaves the effect
 unidentified; the message names the columns), for a cluster variable with one cluster, no residual
-degrees of freedom, or a treatment collinear with the covariates. `UserWarning` (also stored in
-`notes`) for fewer than 20 clusters, leverage-one observations, and a negative or zero contrast
-variance, in which case the standard error, test and interval are `NaN`.
+degrees of freedom, or a treatment collinear with the covariates. Estimability is judged in
+equilibrated coordinates (every weighted design column scaled to unit norm), so the decision does
+not depend on the units of the covariates. `UserWarning` (also stored in `notes`) for fewer than
+20 clusters, leverage-one observations, CR2 degrees of freedom below 4, and a negative or zero
+contrast variance. With CR2, when more than 1% of the variance of the estimate comes from
+residuals that the regression fits exactly within their subclass (for example a covariate cell
+with a single control), CR2 cannot estimate that part, and the estimate is returned with the
+standard error, test and interval set to `NaN` and an explanation; the same happens when the
+Satterthwaite df are undefined (there is no fallback to a normal interval).
 
 ## Other functions
 
