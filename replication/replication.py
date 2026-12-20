@@ -187,10 +187,12 @@ def check_speed(df, sizes, methods, has_r):
                 continue
             st = str(r.get(f"{pre}_status", ""))
             if st == "ok":
+                # R's process clock has a resolution of 0.01 s, so a very short R call can
+                # record 0; a missing, infinite or negative time is a failure
                 vals = [r.get(f"{pre}_first_seconds"), r.get(f"{pre}_steady_seconds")]
-                if not all(pd.notna(v) and np.isfinite(float(v)) and float(v) > 0 for v in vals):
+                if not all(pd.notna(v) and np.isfinite(float(v)) and float(v) >= 0 for v in vals):
                     out.append(f"{side} n={int(r['n'])} {r['method']}: status ok but "
-                               f"nonfinite or nonpositive time {vals}")
+                               f"nonfinite or negative time {vals}")
                 continue
             # documented outcome: MatchIt's optimal and full matching allocate a dense distance
             # matrix and run out of memory at 100,000 units on a 16 GB computer (Section 6)
