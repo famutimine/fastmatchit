@@ -1,7 +1,7 @@
 # Replication materials
 
 For the paper "fastmatchit: Fast and Scalable Matching for Causal Inference in Python"
-(fastmatchit 0.1.7).
+(fastmatchit 0.1.8).
 
 ## Contents
 
