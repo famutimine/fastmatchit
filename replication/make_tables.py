@@ -621,8 +621,8 @@ def main():
     pd.DataFrame(card, columns=["dataset", "tols", "fastmatchit", "MatchIt"]).to_csv(lineterminator="\n", path_or_buf=
         out / "cardinality_sizes.csv", index=False)
     (out / "table5_speed.tex").write_text(table4(stored, N), encoding="utf-8", newline="\n")
-    SPREAD[0].to_csv(out / "speed_process_spread.csv", index=False, lineterminator="\n")
-    PAIRS[0].to_csv(out / "speed_process_pairings.csv", index=False, lineterminator="\n")
+    SPREAD[0].to_csv(out / "speed_process_spread.csv", index=False, lineterminator="\n", float_format="%.10g")
+    PAIRS[0].to_csv(out / "speed_process_pairings.csv", index=False, lineterminator="\n", float_format="%.10g")
     (out / "table6_big.tex").write_text(table5(stored, N), encoding="utf-8", newline="\n")
     (out / "table7_regimes.tex").write_text(table6(stored, N), encoding="utf-8", newline="\n")
     (out / "table8_pylibs.tex").write_text(table7(stored, N), encoding="utf-8", newline="\n")
