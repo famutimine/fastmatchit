@@ -12,6 +12,7 @@ import sys
 import numpy as np
 import pandas as pd
 import pytest
+import scipy.stats as st
 
 import fastmatchit as fm
 
@@ -199,3 +200,102 @@ def test_cr2_reduces_to_hc2_for_singletons_without_weights():
     a = m.estimate_effect("y", data=md, vcov="CR2", cluster="one", estimand="ATE")
     b = m.estimate_effect("y", data=md, vcov="HC2", estimand="ATE")
     assert a.std_error == pytest.approx(b.std_error, rel=1e-10)
+
+
+# ------------------------------------------------------------------ units, singular CR2 blocks
+
+def _alias_design(s):
+    return pd.DataFrame({"t": [1, 1, 0, 0] * 20, "x": np.tile([0, 1, 0, 0], 20) * s,
+                         "y": np.random.default_rng(15).normal(size=80)})
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+@pytest.mark.parametrize("s", [1.0, 1e-5, 1e-7, 1e-8, 1e-10, 1e8])
+def test_nonestimable_contrast_refused_in_any_units(s, blocked, monkeypatch):
+    """x equals t*x on every matched row, so (0, 0, 1, -1) is a null vector at every scale
+    and the ATT contrast (0, 1, 0, s/2) is not orthogonal to it: the error may not depend on
+    the units of x, on the ordinary or on the blocked (large-data) path."""
+    import fastmatchit._effect as E
+    if blocked:
+        monkeypatch.setattr(E, "_LARGE", 10)
+    m = fm.matchit("t ~ x", data=_alias_design(s), distance=np.zeros(80))
+    with pytest.raises(ValueError, match="not estimable"):
+        m.estimate_effect("y")
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+@pytest.mark.parametrize("s", [1.0, 1e-9, 1e9])
+def test_estimable_duplicate_column_is_unit_free(s, blocked, monkeypatch):
+    import fastmatchit._effect as E
+    if blocked:
+        monkeypatch.setattr(E, "_LARGE", 10)
+    t = np.repeat([1, 0], 40)
+    x = np.tile([0.0, 1.0], 40)
+    base = None
+    for scale in (1.0, s):
+        d = pd.DataFrame(dict(t=t, x=x * scale, z=x * scale,
+                              y=2 * t + np.random.default_rng(99).normal(size=80)))
+        for f in ("t ~ x", "t ~ x + z"):
+            e = fm.matchit(f, data=d, distance=np.zeros(80)).estimate_effect("y")
+            v = np.array([e.estimate, e.std_error, e.df])
+            if base is None:
+                base = v
+            assert v == pytest.approx(base, rel=1e-7, abs=1e-10)
+
+
+def test_zero_interaction_column_ate():
+    """No treated unit varies in x: the ATE needs the x slope among the treated and is
+    refused, while the ATT (x is zero on the treated) is estimable."""
+    d = pd.DataFrame(dict(t=[1] * 20 + [0] * 20, x=[0] * 20 + list(range(20)),
+                          y=np.random.default_rng(1).normal(size=40)))
+    m = fm.matchit("t ~ x", data=d, distance=np.zeros(40))
+    assert np.isfinite(m.estimate_effect("y", estimand="ATT").estimate)
+    with pytest.raises(ValueError, match="not estimable"):
+        m.estimate_effect("y", estimand="ATE")
+
+
+def _support_design(n_control_x1):
+    """40 fixed pairs; 20 treated and n_control_x1 controls have x = 1."""
+    t = np.repeat([1, 0], 40)
+    x = np.r_[np.arange(40) < 20, np.arange(40) < n_control_x1].astype(int)
+    d = pd.DataFrame(dict(t=t, x=x, y=2 * t + np.random.default_rng(11).normal(size=80)))
+    return fm.matchit("t ~ x", data=d, distance=np.zeros(80))
+
+
+def test_cr2_withholds_inference_when_a_singular_block_carries_the_contrast():
+    """One control with x = 1: the regression fits it exactly, so CR2 misses its share of
+    the variance, 0.25 / (1/40 + 1/4 + 1/156) = 0.888. The estimate is kept, inference is
+    withheld with an explanation."""
+    with pytest.warns(UserWarning, match="CR2 inference unavailable"):
+        e = _support_design(1).estimate_effect("y")
+    assert np.isfinite(e.estimate)
+    for v in (e.std_error, e.p_value, e.conf_low, e.conf_high):
+        assert not np.isfinite(v)
+    share = 0.25 / (1 / 40 + 1 / 4 + 1 / 156)
+    assert e.diagnostics["cr2_lost_variance_share"] == pytest.approx(share, rel=1e-10)
+    assert e.notes
+
+
+def test_cr2_low_df_warning_and_balanced_control():
+    with pytest.warns(UserWarning, match="degrees of freedom are very small"):
+        e = _support_design(2).estimate_effect("y")
+    assert 1 < e.df < 2 and np.isfinite(e.std_error)
+    assert e.diagnostics["cr2_lost_variance_share"] < 1e-12
+    e = _support_design(20).estimate_effect("y")
+    assert e.vcov == "CR2" and e.df == pytest.approx(38, abs=1e-6) and not e.notes
+
+
+def test_exported_statistic_names_its_reference_law():
+    L = fm.load_lalonde()
+    e = fm.matchit("treat ~ age + educ + race + married + nodegree + re74 + re75", data=L,
+                   method="full").estimate_effect("re78")
+    f = e.to_frame()
+    assert "z" not in f.columns and "statistic" in f.columns
+    assert f["distribution"].iloc[0] == "t" and f["df"].iloc[0] == pytest.approx(e.df)
+    q = st.t.ppf(0.975, e.df)
+    assert [e.conf_low, e.conf_high] == pytest.approx([e.estimate - q * e.std_error,
+                                                       e.estimate + q * e.std_error])
+    assert e.p_value == pytest.approx(2 * st.t.sf(abs(e.statistic), e.df))
+    e2 = fm.matchit("treat ~ age + educ", data=L).estimate_effect("re78", vcov="HC1")
+    f2 = e2.to_frame()
+    assert f2["distribution"].iloc[0] == "normal" and np.isnan(f2["df"].iloc[0])

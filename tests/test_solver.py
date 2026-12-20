@@ -332,34 +332,57 @@ def test_constrained_full_reports_unfillable_slots():
     assert m.solver_info[0]["status"].startswith("infeasible")
 
 
-@pytest.mark.parametrize("seed", range(5))
-def test_deficient_subsets_match_independent_lexicographic_optimum(seed):
+def _deficient_draws():
+    """The 125 random antiexact problems (5 seeds x 25 draws) used below, with their
+    independent lexicographic optimum (number of pairs, cost)."""
+    out = []
+    for seed in range(5):
+        rng = np.random.default_rng(seed)
+        for _ in range(25):
+            nt = int(rng.integers(2, 6))
+            nc = int(rng.integers(nt, 8))
+            t = np.r_[np.ones(nt, int), np.zeros(nc, int)]
+            a = rng.integers(0, 2, nt + nc)
+            x = rng.random(nt + nc)
+            D = np.abs(x[:nt, None] - x[None, nt:])
+            D[a[:nt, None] == a[None, nt:]] = np.inf            # antiexact forbids equal a
+            n_ref, c_ref = _lex_reference(D)
+            out.append((seed, nt, t, a, x, n_ref, c_ref))
+    return out
+
+
+def test_deficient_subsets_match_independent_lexicographic_optimum():
     """Random antiexact patterns (often violating Hall's condition without isolated
-    vertices): the number matched and the cost must equal an independent dense solve."""
-    rng = np.random.default_rng(seed)
-    for _ in range(25):
-        nt = int(rng.integers(2, 6))
-        nc = int(rng.integers(nt, 8))
-        t = np.r_[np.ones(nt, int), np.zeros(nc, int)]
-        a = rng.integers(0, 2, nt + nc)
-        x = rng.random(nt + nc)
-        D = np.abs(x[:nt, None] - x[None, nt:])
-        D[a[:nt, None] == a[None, nt:]] = np.inf            # antiexact forbids equal a
-        n_ref, c_ref = _lex_reference(D)
-        if n_ref == 0:
-            continue
+    vertices): the number matched and the cost must equal an independent dense solve.
+    The denominators are fixed: 125 distinct problems, of which 77 admit a complete pair
+    matching, 46 only a partial one and 2 no pair at all; each is solved through two
+    distance interfaces (246 solves with at least one pair, 92 of them partial, plus 4
+    solves of the no-pair problems)."""
+    draws = _deficient_draws()
+    kinds = {"complete": 0, "partial": 0, "none": 0}
+    solves = {"complete": 0, "partial": 0, "none": 0}
+    for seed, nt, t, a, x, n_ref, c_ref in draws:
+        kind = "none" if n_ref == 0 else ("partial" if n_ref < nt else "complete")
+        kinds[kind] += 1
         d = pd.DataFrame(dict(t=t, a=a, x=x))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             for kw in (dict(distance=x), dict(distance="euclidean")):
-                try:
-                    m = fm.matchit("t ~ x", data=d, method="optimal", antiexact=["a"], **kw)
-                except ValueError:
-                    assert n_ref == 0
+                solves[kind] += 1
+                if kind == "none":
+                    # no allowed pair: the run stops, as MatchIt does, after flagging every
+                    # required match as impossible
+                    with pytest.raises(ValueError, match="No matches were found"):
+                        fm.matchit("t ~ x", data=d, method="optimal", antiexact=["a"], **kw)
                     continue
+                m = fm.matchit("t ~ x", data=d, method="optimal", antiexact=["a"], **kw)
                 sub = sub_of(m)
                 si = m.solver_info[0]
                 assert si["n_matched"] == n_ref
                 partial = si["status"] == "optimal (maximum partial matching)"
                 assert partial == (n_ref < nt)
                 assert cost_from_subclass(t, x, sub) == pytest.approx(c_ref, abs=1e-12)
+                assert si["lower_bound"] <= c_ref + 1e-12
+    assert len(draws) == 125
+    assert kinds == {"complete": 77, "partial": 46, "none": 2}
+    assert solves == {"complete": 154, "partial": 92, "none": 4}
