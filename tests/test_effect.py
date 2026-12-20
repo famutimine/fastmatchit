@@ -166,7 +166,7 @@ def test_reference_file_covers_every_case():
 
 
 def test_nonestimable_contrast_is_refused():
-    """Referee example: x = t*x on every row, so (0,0,1,-1) is in the null space of
+    """Example: x = t*x on every row, so (0,0,1,-1) is in the null space of
     (1, t, x, t:x) and has inner product -0.5 with the ATT contrast."""
     d = pd.DataFrame(dict(t=[1, 1, 0, 0] * 20, x=[0, 1, 0, 0] * 20))
     d["y"] = np.random.default_rng(15).standard_normal(80)

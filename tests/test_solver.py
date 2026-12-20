@@ -90,7 +90,7 @@ def run(t, x, **kw):
     return m, sub_of(m)
 
 
-# ------------------------------------------------------------------ referee example
+# ------------------------------------------------------------------ scale example
 
 @pytest.mark.parametrize("scale", [1.0, 1e-13, 1e-300 * 1e290, 1e6, 1e12])
 def test_full_matching_scale_invariant(scale):
@@ -256,7 +256,7 @@ def test_infeasible_constrained_full_is_reported():
         fm.matchit("t ~ x", data=d, method="full", distance=x, min_controls=2, max_controls=3)
 
 
-# ------------------------------------------------------------------ referee counterexamples
+# ------------------------------------------------------------------ tie-break and feasibility examples
 
 def _full(a, b, **kw):
     d = pd.DataFrame(dict(t=[1] * len(a) + [0] * len(b), x=list(a) + list(b)))
@@ -309,7 +309,7 @@ def _lex_reference(D):
 
 
 def test_hall_violation_returns_maximum_partial_matching():
-    """Referee example: rows 1 and 2 can only use control 4 (antiexact). No complete pair
+    """Example: rows 1 and 2 can only use control 4 (antiexact). No complete pair
     matching exists; the result must be flagged and be a maximum matching of minimum cost:
     (2,4) and (3,5), cost 4."""
     d = pd.DataFrame(dict(t=[1, 1, 1, 0, 0, 0], a=[0, 0, 1, 1, 0, 0]))

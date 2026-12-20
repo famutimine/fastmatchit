@@ -30,7 +30,7 @@ def _both_paths(d, formula, monkeypatch, **kw):
     return a, b
 
 
-def test_referee_example_same_on_both_paths(monkeypatch):
+def test_tie_example_same_on_both_paths(monkeypatch):
     n = 90
     t = np.zeros(n, int)
     t[:5] = 1

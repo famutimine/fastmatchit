@@ -2,10 +2,6 @@
 
 ## 0.1.6 (2026-12-19)
 
-Changes made in response to two reviews of the JSS manuscript.
-
-Second review:
-
 * **Fixed: infeasible optimal pair matching was reported as optimal.** With antiexact
   restrictions or infinite distances that violate Hall's condition, the solver dropped rows,
   priced the rest and reported `optimal` with a zero gap. It now returns the largest possible
@@ -43,8 +39,6 @@ Second review:
   the stored results (replication/make_tables.py).
 * **License terms clarified:** files translated from Matching (GPL-3, version 3 only) are
   GPL-3.0-only; the license expression is `GPL-3.0-or-later AND GPL-3.0-only`.
-
-First review:
 
 * **Fixed: full matching could miss an available optimum.** A fixed per-edge tie-breaking
   penalty of 1e-12 made the result depend on the scale of the distances (with distances
