@@ -21,4 +21,7 @@ def test_generated_tables_match_the_committed_copies(tmp_path):
     names = sorted(p.name for p in ref.iterdir())
     assert names == sorted(p.name for p in tmp_path.iterdir())
     for name in names:
-        assert (tmp_path / name).read_bytes() == (ref / name).read_bytes(), name
+        new = (tmp_path / name).read_bytes()
+        assert b"\r\n" not in new, f"{name} written with CRLF line endings"
+        # a checkout may convert the committed copies to CRLF (git autocrlf)
+        assert new == (ref / name).read_bytes().replace(b"\r\n", b"\n"), name

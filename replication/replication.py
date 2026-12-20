@@ -344,7 +344,7 @@ def tables_only():
     ref = ROOT / "replication" / "tables"
     for f in sorted(ref.iterdir()):
         g = OUT / "tables" / f.name
-        if not g.exists() or g.read_bytes() != f.read_bytes():
+        if not g.exists() or g.read_bytes() != f.read_bytes().replace(b"\r\n", b"\n"):
             fail("tables", f"{f.name} differs from the committed copy in replication/tables")
     for name, sub in [("table2_ledger_windows", "validation/windows/validation_ledger.csv"),
                       ("table2_summary_windows", "validation/windows/validation_summary.csv"),
