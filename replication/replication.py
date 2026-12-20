@@ -16,7 +16,7 @@ Inference in Python".
 Usage (from the repository root):
     pip install -r replication/requirements-replication.txt
     python replication/replication.py                 # all parts (about 1.5 hours with R)
-    python replication/replication.py --quick         # smaller sizes, about 30 minutes
+    python replication/replication.py --quick         # smaller sizes, about 30 minutes with R
     python replication/replication.py --tables-only   # tables, quoted numbers and Figure 3
                                                       # from the stored results
     python replication/replication.py --parts 1 2     # selected parts
@@ -150,6 +150,88 @@ def part1():
     print(buf.getvalue())
 
 
+# --------------------------------------------------------------------------- record checks
+
+R_PACKAGES = {"MatchIt": "4.8.2", "optmatch": "0.10.8", "quickmatch": "0.2.3",
+              "scclust": "0.2.5", "Matching": "4.10-15", "rgenoud": "5.9-0.11",
+              "highs": "1.15.1-2", "sandwich": "3.1-3", "marginaleffects": "1.0.0",
+              "clubSandwich": "0.7.1", "jsonlite": None}
+
+
+def r_preflight(rs, part):
+    """Check that every R namespace used by the benchmark and the reference scripts loads,
+    and record its version; a missing package is a failure, a different version a note."""
+    r = run(part, [rs, ROOT / "benchmark" / "check_r_packages.R"], f"{part.replace(' ', '')}_r_packages.txt")
+    if r.returncode != 0:
+        fail(part, "R packages missing; run Rscript benchmark/install_r_packages.R")
+        return False
+    return True
+
+
+def check_speed(df, sizes, methods, has_r):
+    """Every (size, method) cell exactly once; every successful measurement finite and
+    positive; every other status a failure except the documented R memory limit."""
+    out = []
+    key = list(zip(df["n"].astype(int), df["method"]))
+    dup = sorted({k for k in key if key.count(k) > 1})
+    if dup:
+        out.append(f"duplicate cells in results.csv: {dup[:10]}")
+    expected = {(int(n), k) for n in sizes for k in methods}
+    if expected - set(key):
+        out.append(f"cells missing from results.csv: {sorted(expected - set(key))[:10]}")
+    if set(key) - expected:
+        out.append(f"unexpected cells in results.csv: {sorted(set(key) - expected)[:10]}")
+    for _, r in df.iterrows():
+        for side, pre in (("Python", "py"), ("R", "r")):
+            if side == "R" and not has_r:
+                continue
+            st = str(r.get(f"{pre}_status", ""))
+            if st == "ok":
+                # R's process clock has a resolution of 0.01 s, so a very short R call can
+                # record 0; a missing, infinite or negative time is a failure
+                vals = [r.get(f"{pre}_first_seconds"), r.get(f"{pre}_steady_seconds")]
+                if not all(pd.notna(v) and np.isfinite(float(v)) and float(v) >= 0 for v in vals):
+                    out.append(f"{side} n={int(r['n'])} {r['method']}: status ok but "
+                               f"nonfinite or negative time {vals}")
+                continue
+            # documented outcome: MatchIt's optimal and full matching allocate a dense distance
+            # matrix and run out of memory at 100,000 units on a 16 GB computer (Section 6)
+            if side == "R" and st.startswith("out of memory") and int(r["n"]) >= 100_000 \
+                    and str(r["method"]).startswith(("optimal", "full")):
+                log(f"  expected: R n={int(r['n'])} {r['method']}: {st}")
+                continue
+            out.append(f"{side} n={int(r['n'])} {r['method']}: {st}")
+    return out
+
+
+STOCHASTIC_CASES = 99            # 3 datasets x (30 genetic seeds + 3 cardinality tolerances)
+STOCHASTIC_EXPECTED_ERRORS = {("nuclearplants", "cardinality", 0.01)}   # no nonempty design
+
+
+def check_stochastic(df, side):
+    """Exactly the 99 documented cases once each, finite results for every case except the
+    documented empty cardinality design, whose row must carry an error status."""
+    out = []
+    keys = [(d, m, round(float(s), 6)) for d, m, s in zip(df["dataset"], df["method"], df["setting"])]
+    if len(df) != STOCHASTIC_CASES or len(set(keys)) != STOCHASTIC_CASES:
+        out.append(f"{side}: {len(df)} rows, {len(set(keys))} distinct cases "
+                   f"(expected {STOCHASTIC_CASES})")
+    cols = ["seconds", "matched_treated", "matched_control", "max_abs_smd", "mean_abs_smd"]
+    for k, (_, r) in zip(keys, df.iterrows()):
+        st = str(r.get("status", "")) if pd.notna(r.get("status")) else ""
+        if k in STOCHASTIC_EXPECTED_ERRORS:
+            if not st.startswith("error"):
+                out.append(f"{side} {k}: expected the documented error, got {st or 'a result'}")
+            continue
+        if st.startswith("error"):
+            out.append(f"{side} {k}: {st}")
+            continue
+        vals = [r.get(c) for c in cols]
+        if not all(pd.notna(v) and np.isfinite(float(v)) for v in vals):
+            out.append(f"{side} {k}: nonfinite result {vals}")
+    return out
+
+
 # --------------------------------------------------------------------------- part 2
 
 def part2(run_r):
@@ -158,6 +240,8 @@ def part2(run_r):
         rs = find_rscript()
         if not rs:
             fail("part 2", "--run-r given but Rscript not found")
+            return
+        if not r_preflight(rs, "part 2"):
             return
         run("part 2", [sys.executable, ROOT / "tests" / "validation" / "make_reference.py", rs],
             "part2_make_reference_log.txt")
@@ -176,15 +260,22 @@ def part2(run_r):
     if run_r:
         cmd.append(find_rscript())
     run("part 2", cmd, "part2_stochastic_log.txt")
+    for side in (("python", "r") if run_r else ("python",)):
+        f = OUT / "table3" / f"stochastic_{side}.csv"
+        if not f.exists():
+            fail("part 2", f"{f.name} was not written")
+            continue
+        for msg in check_stochastic(pd.read_csv(f), side):
+            fail("part 2", msg)
 
 
 # --------------------------------------------------------------------------- part 3
 
 def part3(reps=10000):
     log("Part 3: solver, tie, thread, GLM, effect and replication-driver tests")
-    tests = ["test_solver.py", "test_ties.py", "test_threads.py", "test_glm.py",
+    tests = ["test_solver.py", "test_bounds.py", "test_ties.py", "test_threads.py", "test_glm.py",
              "test_effect.py", "test_parity.py", "test_formula_dot.py", "test_docs.py",
-             "test_replication.py"]
+             "test_replication.py", "test_tables.py"]
     run("part 3", [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                    *[ROOT / "tests" / t for t in tests]], "part3_pytest_log.txt")
     log(f"Part 3b: coverage of effect intervals on fixed matched designs (Table 4), {reps} draws")
@@ -198,6 +289,8 @@ def part4(sizes, timeout, repeats):
     log(f"Part 4: speed against R MatchIt, sizes {sizes}")
     bench = ROOT / "benchmark"
     rs = find_rscript()
+    if rs and not r_preflight(rs, "part 4"):
+        rs = None
     res = OUT / "table5"
     cmd = [sys.executable, bench / "run_benchmark.py", "--sizes", *sizes, "--threads", "1",
            "--repeats", repeats, "--timeout", timeout, "--results", res]
@@ -209,25 +302,9 @@ def part4(sizes, timeout, repeats):
         fail("part 4", "results.csv was not written")
         return
     df = pd.read_csv(f)
-    expected = {(int(n), k) for n in sizes for k in json.loads(
-        (bench / "methods.json").read_text())["methods"]}
-    got = {(int(n), k) for n, k in zip(df["n"], df["method"])}
-    if expected != got:
-        fail("part 4", f"cells missing from results.csv: {sorted(expected - got)[:10]}")
-    for _, r in df.iterrows():
-        for side, col in (("Python", "py_status"), ("R", "r_status")):
-            st = str(r.get(col, ""))
-            if col == "r_status" and not rs:
-                continue
-            if st == "ok":
-                continue
-            # documented outcome: MatchIt's optimal and full matching allocate a dense distance
-            # matrix and run out of memory at 100,000 units on a 16 GB computer (Section 6)
-            if side == "R" and st.startswith("out of memory") and int(r["n"]) >= 100_000 \
-                    and str(r["method"]).startswith(("optimal", "full")):
-                log(f"  expected: R n={int(r['n'])} {r['method']}: {st}")
-                continue
-            fail("part 4", f"{side} n={int(r['n'])} {r['method']}: {st}")
+    methods = json.loads((bench / "methods.json").read_text())["methods"]
+    for msg in check_speed(df, sizes, methods, bool(rs)):
+        fail("part 4", msg)
 
 
 # --------------------------------------------------------------------------- part 5
@@ -265,6 +342,12 @@ def tables_only():
     draw(STORED, OUT / "figure3_speed.pdf")
     run("tables", [sys.executable, ROOT / "replication" / "make_tables.py", OUT / "tables",
                    "--stored", STORED], "tables_log.txt")
+    # the regenerated files must equal the copies the manuscript includes
+    ref = ROOT / "replication" / "tables"
+    for f in sorted(ref.iterdir()):
+        g = OUT / "tables" / f.name
+        if not g.exists() or g.read_bytes() != f.read_bytes().replace(b"\r\n", b"\n"):
+            fail("tables", f"{f.name} differs from the committed copy in replication/tables")
     for name, sub in [("table2_ledger_windows", "validation/windows/validation_ledger.csv"),
                       ("table2_summary_windows", "validation/windows/validation_summary.csv"),
                       ("table2_ledger_linux", "validation/linux/validation_ledger.csv"),
@@ -278,7 +361,8 @@ def tables_only():
                       ("table6_22M", "big/results_big.csv"),
                       ("table6_22M_effect_rerun", "big/results_effect.csv"),
                       ("table7_regimes", "regimes/regimes.csv"),
-                      ("table8_pylibs", "pylibs/results.csv")]:
+                      ("table8_pylibs", "pylibs/results.csv"),
+                      ("table8_pylibs_per_process", "pylibs/per_process.csv")]:
         f = STORED / sub
         if f.exists():
             shutil.copy(f, OUT / f"{name}.csv")

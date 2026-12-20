@@ -1,5 +1,9 @@
-# Installs the R packages used by the benchmark (CRAN, pinned to the versions validated).
-pkgs <- c(MatchIt = "4.8.2", optmatch = "0.10.8", quickmatch = NA, jsonlite = NA)
+# Installs every R package used by the benchmark, the validation references and the effect
+# references (CRAN, pinned to the versions used in the paper where the archive has them).
+# Check the result with: Rscript benchmark/check_r_packages.R
+pkgs <- c(MatchIt = "4.8.2", optmatch = "0.10.8", quickmatch = "0.2.3", scclust = "0.2.5",
+          Matching = "4.10-15", rgenoud = "5.9-0.11", highs = "1.15.1-2", sandwich = "3.1-3",
+          marginaleffects = "1.0.0", clubSandwich = "0.7.1", jsonlite = NA)
 repos <- "https://cloud.r-project.org"
 lib <- Sys.getenv("R_LIBS_USER")
 if (!dir.exists(lib)) dir.create(lib, recursive = TRUE)

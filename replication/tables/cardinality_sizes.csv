@@ -1,0 +1,10 @@
+dataset,tols,fastmatchit,MatchIt
+LaLonde,0.1,240,240
+LaLonde,0.05,236,236
+LaLonde,0.01,232,232
+Experimental,0.1,364,364
+Experimental,0.05,356,356
+Experimental,0.01,348,348
+Nuclear plants,0.1,14,14
+Nuclear plants,0.05,12,12
+Nuclear plants,0.01,error,error

@@ -43,6 +43,7 @@ def num(v):
 
 
 SPREAD = []
+PAIRS = []
 
 
 class Numbers:
@@ -268,13 +269,17 @@ def table4(stored, N):
     N["MahalFivePy"] = sec(m5.py_first_seconds)
     # process-to-process spread of the first-call speedup where both programs ran three
     # processes (up to 100,000 units): every pairing of an R and a Python process
-    sp_rows = []
+    sp_rows, pair_rows = [], []
     for _, r in one[(one.n <= 100000) & (one.r_status == "ok")].iterrows():
         p_ = np.array([float(x) for x in str(r.py_first_all).split()])
         q_ = np.array([float(x) for x in str(r.r_first_all).split()])
         if len(p_) < 2 or len(q_) < 2:
             continue
         lr = np.log(q_[:, None] / p_[None, :]).ravel()
+        for i, qv in enumerate(q_):
+            for j, pv in enumerate(p_):
+                pair_rows.append(dict(n=int(r.n), method=r.method, r_process=i, python_process=j,
+                                      r_first_seconds=qv, python_first_seconds=pv, ratio=qv / pv))
         sp_rows.append(dict(n=int(r.n), method=r.method, python_processes=len(p_),
                             r_processes=len(q_), ratio_min=float(np.exp(lr.min())),
                             ratio_median=float(np.exp(np.median(lr))),
@@ -282,9 +287,27 @@ def table4(stored, N):
                             python_first_median=float(np.median(p_))))
     sp = pd.DataFrame(sp_rows)
     SPREAD.append(sp)
+    PAIRS.append(pd.DataFrame(pair_rows))
+    # spread: for each cell whose Python first-call median is at least 0.1 s, the largest
+    # factor by which one of the nine R-Python process pairings departs from the median of the
+    # nine pairing ratios; the maximum over cells is quoted (a descriptive range, not an
+    # interval: the nine pairings of three processes per program are dependent)
     long_ = sp[sp.python_first_median >= 0.1]
     spread = np.maximum(long_.ratio_max / long_.ratio_median, long_.ratio_median / long_.ratio_min)
     N["SpeedSpread"] = f"{spread.max():.2f}"
+    N["SpeedSpreadCells"] = len(long_)
+    # first calls at 1,000 units, where the comparison depends on the method
+    s1 = one[one.n == 1000].set_index("method")
+    rfast = s1[s1.speedup_first < 1].index
+    N["SmallRFaster"] = len(rfast)
+    N["SmallPyFaster"] = int((s1.speedup_first > 1).sum())
+    N["SmallNearestFamilyR"] = int(sum(m.startswith("nearest") for m in rfast))
+    N["SmallNearestPy"] = sec(s1.loc["nearest", "py_first_seconds"])
+    N["SmallNearestR"] = sec(s1.loc["nearest", "r_first_seconds"])
+    N["SmallFullPy"] = sec(s1.loc["full", "py_first_seconds"])
+    N["SmallFullR"] = sec(s1.loc["full", "r_first_seconds"])
+    N["SmallCEMPy"] = f"{s1.loc['cem', 'py_first_seconds']:.4f}"
+    N["SmallCEMR"] = sec(s1.loc["cem", "r_first_seconds"])
     body = "\n".join(lines)
     return rf"""\begin{{table}}[t!]
 \centering
@@ -435,7 +458,22 @@ matching uses all covariates (6, or 20) and was run at 100{{,}}000 units only.}}
 
 LIBS = [("fastmatchit", "\\pkg{fastmatchit}"), ("pymatchit-causal", "\\pkg{pymatchit-causal}"),
         ("cohortmatch", "\\pkg{cohortmatch}"), ("psmpy", "\\pkg{psmpy}"),
-        ("pysmatch", "\\pkg{pysmatch}"), ("causalml", "\\pkg{causalml}")]
+        ("pysmatch", "\\pkg{pysmatch}"), ("causalml", "\\pkg{causalml}"),
+        ("match-stream", "\\pkg{match-stream}")]
+
+
+def stderr_text(stored, lib, n, key="nearest"):
+    """Error output of the first process of a cell, from the stored archives."""
+    import tarfile
+    for arc in ("pylibs_stderr.tgz", "match_stream_stderr.tgz"):
+        f = stored / "pylibs" / arc
+        if not f.exists():
+            continue
+        with tarfile.open(f) as t:
+            for m in t.getmembers():
+                if m.name.endswith(f"{lib}_{key}_{n}_p0.stderr.txt"):
+                    return t.extractfile(m).read().decode("utf-8", "replace")
+    return ""
 
 
 def table7(stored, N):
@@ -450,8 +488,12 @@ def table7(stored, N):
             r = g.iloc[0]
             if r.status != "ok":
                 st = str(r.status)
-                st = "timeout" if st.startswith("timeout") else ("out of memory" if "memory" in st
-                                                                  else ("not attempted" if st.startswith("not attempted") else "failed"))
+                err = stderr_text(stored, lib, n)
+                if "limit" in err and "memory" in err and "Unable to allocate" not in err:
+                    st = "declined by the package (memory limit)"
+                else:
+                    st = "timeout" if st.startswith("timeout") else ("out of memory" if "memory" in st
+                                                                      else ("not attempted" if st.startswith("not attempted") else "failed"))
                 rows.append(f"{num(n)} & {lab} & \\multicolumn{{6}}{{l}}{{{st}}} \\\\")
                 continue
             vs = str(r.get("vs_R", ""))
@@ -463,8 +505,20 @@ def table7(stored, N):
         rows.append("\\addlinespace")
     rows = rows[:-1]
     vers = ", ".join(f"\\pkg{{{k}}}~{v}" for k, v in env.items()
-                     if k not in ("python", "platform", "date") and v and "not installed" not in str(v))
+                     if k not in ("python", "platform") and not k.startswith("date") and v
+                     and "not installed" not in str(v))
     N["PylibsVersions"] = vers
+    pp = stored / "pylibs" / "per_process.csv"
+    if pp.exists():
+        q = pd.read_csv(pp)
+        q = q[q.status == "ok"]
+        g = q.groupby(["library", "method", "n"]).weights_sha256.nunique()
+        N["PylibsCells"] = len(g)
+        N["PylibsCellsSame"] = int((g == 1).sum())
+        diff = g[g > 1].reset_index()
+        N["PylibsCellsDiffer"] = len(diff)
+        # every cell of Table 8 (nearest neighbor) must be the same design in all processes
+        assert (g.xs("nearest", level="method") == 1).all()
     body = "\n".join(rows)
     return rf"""\begin{{table}}[t!]
 \centering
@@ -479,15 +533,17 @@ $n$ & Package & First (s) & Steady (s) & Treated & Controls & Largest & Weights 
 \bottomrule
 \end{{tabular}}
 \caption{{\label{{tab:pylibs}} 1:1 nearest neighbor matching without replacement on a logistic
-propensity score at each package's defaults (Appendix~\ref{{app:pylibs}}), with the same protocol
+propensity score, using the settings in Appendix~\ref{{app:pylibs}}, with the same protocol
 for every package: three fresh processes per cell, the first call and up to two later calls
 timed in each, medians over processes. Versions: {vers}. ``Same up to scale'': the same matched
-units with weights proportional within groups. At 100{{,}}000 units \pkg{{cohortmatch}} refused the
-dense computation, which it estimated at 16~GB, above its default limit of 4~GB, and \pkg{{psmpy}}
-failed to allocate a 14.9~GiB array; a blank steady time means that the first call exceeded the
-60-second budget for repeated calls. The packages differ in score model details,
-ordering, calipers and weights, so the table compares workflows, not algorithms, and does not
-rank the packages.}}
+units with weights proportional within groups. ``Largest $|$SMD$|$'': largest absolute
+standardized mean difference over the covariates. Matched counts, balance and weights are those
+of the last process; in every cell shown, all three processes returned the same weights. At
+100{{,}}000 units \pkg{{cohortmatch}} declined the dense computation by design (its estimate,
+16~GB, exceeds its configured limit of 4~GB), whereas \pkg{{psmpy}} failed to allocate a 14.9~GiB
+array; a blank steady time means that the first call exceeded the 60-second budget for repeated
+calls. The packages differ in score model details, ordering, calipers and weights, so the table
+compares workflows, not algorithms, and does not rank the packages.}}
 \end{{table}}
 """
 
@@ -496,7 +552,9 @@ rank the packages.}}
 
 COV = {"lalonde_full": "LaLonde, full, ATT", "lalonde_full_het": "\\quad heteroskedastic errors",
        "lalonde_full_ate": "LaLonde, full, ATE", "lalonde_nearest": "LaLonde, 1:1 nearest, ATT",
-       "sim_full": "Poor overlap, full, ATT", "sim_full_het": "\\quad heteroskedastic errors"}
+       "sim_full": "Poor overlap, full, ATT", "sim_full_het": "\\quad heteroskedastic errors",
+       "support_1": "40 pairs, 1 control at $x=1$", "support_2": "\\quad 2 controls at $x=1$",
+       "support_10": "\\quad 10 controls at $x=1$", "support_20": "\\quad 20 controls at $x=1$"}
 
 
 def table8(stored, N):
@@ -504,41 +562,64 @@ def table8(stored, N):
     rows = []
     for k, lab in COV.items():
         r = d.loc[k]
+        if k == "support_1":
+            rows.append("\\addlinespace")
+        cr2 = (f"{100 * r.cr2_coverage:.1f}" if r.public_inference == "available"
+               else "withheld$^a$")
         rows.append(f"{lab} & {num(r.n)} & {int(r.clusters)} & {r.ess:.0f} & {r.exact_sd:.3f} & "
-                    f"{r.hc1_mean_se:.3f} & {100 * r.hc1_coverage:.1f} & {r.cr2_mean_se:.3f} & "
-                    f"{r.cr2_df:.1f} & {100 * r.cr2_coverage:.1f} \\\\")
-    full = d[d.index.str.contains("full")]
-    N["CovReps"] = num(d.reps.iloc[0])
+                    f"{r.hc1_rms_se:.3f} & {100 * r.hc1_coverage:.1f} & {r.cr2_rms_se:.3f} & "
+                    f"{r.cr2_df:.1f} & {cr2} \\\\")
+    main = d[~d.index.str.startswith("support")]
+    full = main[main.index.str.contains("full")]
+    N["CovReps"] = num(main.reps.iloc[0])
     N["CovHCOneMin"] = f"{100 * full.hc1_coverage.min():.1f}"
     N["CovHCOneMax"] = f"{100 * full.hc1_coverage.max():.1f}"
     N["CovCRTwoMin"] = f"{100 * full.cr2_coverage.min():.1f}"
     N["CovCRTwoMax"] = f"{100 * full.cr2_coverage.max():.1f}"
     N["CovLalondeHCOne"] = f"{100 * d.loc['lalonde_full'].hc1_coverage:.1f}"
     N["CovLalondeCRTwo"] = f"{100 * d.loc['lalonde_full'].cr2_coverage:.1f}"
-    shrink = 1 - full.hc1_mean_se / full.exact_sd
+    shrink = 1 - full.hc1_rms_se / full.exact_sd
     N["CovHCOneShrinkMin"] = f"{100 * shrink.min():.0f}"
     N["CovHCOneShrinkMax"] = f"{100 * shrink.max():.0f}"
-    N["CovMCSE"] = f"{100 * np.sqrt(0.95 * 0.05 / d.reps.iloc[0]):.2f}"
+    N["CovMCSE"] = f"{100 * np.sqrt(0.95 * 0.05 / main.reps.iloc[0]):.2f}"
+    s1 = d.loc["support_1"]
+    N["CovSupportReps"] = num(s1.reps)
+    N["CovSupportOneCover"] = f"{100 * s1.cr2_coverage:.1f}"
+    N["CovSupportOneLost"] = f"{100 * s1.cr2_lost_share:.1f}"
+    N["CovSupportTwoCover"] = f"{100 * d.loc['support_2'].cr2_coverage:.1f}"
+    N["CovSupportTwoDf"] = f"{d.loc['support_2'].cr2_df:.2f}"
+    N["CovLalondeATEDf"] = f"{d.loc['lalonde_full_ate'].cr2_df:.1f}"
+    N["CovLalondeATECover"] = f"{100 * d.loc['lalonde_full_ate'].cr2_coverage:.1f}"
     body = "\n".join(rows)
     return rf"""\begin{{table}}[t!]
 \centering
 \footnotesize
-\setlength{{\tabcolsep}}{{3pt}}
+\setlength{{\tabcolsep}}{{2.8pt}}
 \begin{{tabular}}{{lrrrrrrrrr}}
 \toprule
-Design & $n$ & Clusters & ESS & True & \multicolumn{{2}}{{c}}{{HC1, normal}} & \multicolumn{{3}}{{c}}{{CR2, $t$}} \\
+Design & $n$ & Sub- & ESS & True & \multicolumn{{2}}{{c}}{{HC1, normal}} & \multicolumn{{3}}{{c}}{{CR2, $t$}} \\
 \cmidrule(lr){{6-7}} \cmidrule(lr){{8-10}}
- & & & & SD & mean SE & cover \% & mean SE & df & cover \% \\
+ & & classes & & SD & RMS SE & cover \% & RMS SE & df & cover \% \\
 \midrule
 {body}
 \bottomrule
 \end{{tabular}}
-\caption{{\label{{tab:coverage}} Conditional coverage of nominal 95\% intervals for a fixed matched
-design, over {N.d['CovReps']} outcome vectors per design ($y = 2T + g(X) + \varepsilon$, a model
-the interacted regression contains; $g$ is standardized age for LaLonde and the first covariate in
-the simulation). ``True SD'': exact standard deviation of the estimate given the design. Monte
-Carlo standard error of a coverage near 95\%: {N.d['CovMCSE']} percentage points. ESS: effective
-sample size of all matched units.}}
+\caption{{\label{{tab:coverage}} Conditional coverage of nominal 95\% intervals with the matched
+design held fixed. Upper block: four matched designs (LaLonde full matching for the ATT and for
+the ATE, LaLonde 1:1 nearest neighbor, simulated full matching) and six design and error
+combinations, {N.d['CovReps']} outcome vectors each, from $y = 2T + g(X) + \varepsilon$, a model the
+interacted regression contains ($g$: standardized age for LaLonde, the first covariate in the
+simulation). Errors are normal with standard deviation 1, or, in the heteroskedastic rows,
+$\exp(0.5\,z_{{\text{{age}}}})$ times 1.5 for treated units (LaLonde) and $\exp(0.5\,x_1)$ (simulation).
+Lower block: 40 fixed pairs with 20 treated and 1 to 20 controls at $x = 1$, $y = 2T + \varepsilon$,
+{N.d['CovSupportReps']} vectors with a common seed. ``True SD'': exact standard deviation of the
+estimate given the design; ``RMS SE'': square root of the mean estimated variance. Monte Carlo
+standard error of a coverage near 95\%: {N.d['CovMCSE']} percentage points (upper block). ESS:
+effective sample size of the matching weights of all matched units. $^a$CR2 misses
+{N.d['CovSupportOneLost']}\% of the variance here and \fct{{estimate\_effect}} returns the estimate
+without inference; the withheld interval would have covered {N.d['CovSupportOneCover']}\%. The
+studies do not cover confounding, misspecified outcome models, random estimation targets or the
+variability added by rematching.}}
 \end{{table}}
 """
 
@@ -552,18 +633,21 @@ def main():
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     N = Numbers()
-    (out / "table2_validation.tex").write_text(table2(stored, N))
+    (out / "table2_validation.tex").write_text(table2(stored, N), encoding="utf-8", newline="\n")
+    N["NLowerOrEqual"] = int(N.d["NLower"]) + int(N.d["NEqualTotal"])
+    N["NTieOrWeights"] = int(N.d["NEqualWeights"]) + int(N.d["NTies"])
     t3, card = table3(stored, N)
-    (out / "table3_stochastic.tex").write_text(t3)
-    pd.DataFrame(card, columns=["dataset", "tols", "fastmatchit", "MatchIt"]).to_csv(
+    (out / "table3_stochastic.tex").write_text(t3, encoding="utf-8", newline="\n")
+    pd.DataFrame(card, columns=["dataset", "tols", "fastmatchit", "MatchIt"]).to_csv(lineterminator="\n", path_or_buf=
         out / "cardinality_sizes.csv", index=False)
-    (out / "table5_speed.tex").write_text(table4(stored, N))
-    SPREAD[0].to_csv(out / "speed_process_spread.csv", index=False)
-    (out / "table6_big.tex").write_text(table5(stored, N))
-    (out / "table7_regimes.tex").write_text(table6(stored, N))
-    (out / "table8_pylibs.tex").write_text(table7(stored, N))
-    (out / "table4_coverage.tex").write_text(table8(stored, N))
-    (out / "numbers.tex").write_text(N.tex())
+    (out / "table5_speed.tex").write_text(table4(stored, N), encoding="utf-8", newline="\n")
+    SPREAD[0].to_csv(out / "speed_process_spread.csv", index=False, lineterminator="\n", float_format="%.10g")
+    PAIRS[0].to_csv(out / "speed_process_pairings.csv", index=False, lineterminator="\n", float_format="%.10g")
+    (out / "table6_big.tex").write_text(table5(stored, N), encoding="utf-8", newline="\n")
+    (out / "table7_regimes.tex").write_text(table6(stored, N), encoding="utf-8", newline="\n")
+    (out / "table8_pylibs.tex").write_text(table7(stored, N), encoding="utf-8", newline="\n")
+    (out / "table4_coverage.tex").write_text(table8(stored, N), encoding="utf-8", newline="\n")
+    (out / "numbers.tex").write_text(N.tex(), encoding="utf-8", newline="\n")
     print(N.tex())
 
 

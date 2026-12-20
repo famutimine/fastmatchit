@@ -5,6 +5,7 @@ import pathlib
 import types
 
 import pandas as pd
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -16,8 +17,10 @@ def _load():
     return mod
 
 
-def _fake_run(rows):
+def _fake_run(rows, preflight_ok=True):
     def run(part, cmd, logfile):
+        if str(cmd[-1]).endswith("check_r_packages.R"):
+            return types.SimpleNamespace(returncode=0 if preflight_ok else 1)
         res = pathlib.Path(cmd[cmd.index("--results") + 1])
         res.mkdir(parents=True, exist_ok=True)
         pd.DataFrame(rows).to_csv(res / "results.csv", index=False)
@@ -25,11 +28,19 @@ def _fake_run(rows):
     return run
 
 
-def _rows(status_r="ok", drop=None):
+def _rows(status_r="ok", drop=None, dup=None, bad_time=None):
     keys = json.loads((ROOT / "benchmark" / "methods.json").read_text())["methods"]
-    rows = [dict(n=n, method=k, py_status="ok", r_status=status_r if (n, k) == (10000, "full") else "ok")
+    rows = [dict(n=n, method=k, py_status="ok", r_status=status_r if (n, k) == (10000, "full") else "ok",
+                 py_first_seconds=0.5, py_steady_seconds=0.1, r_first_seconds=1.0, r_steady_seconds=0.5)
             for n in (1000, 10000) for k in keys]
-    return [r for r in rows if (r["n"], r["method"]) != drop]
+    rows = [r for r in rows if (r["n"], r["method"]) != drop]
+    if dup is not None:
+        rows.append(dict(next(r for r in rows if (r["n"], r["method"]) == dup)))
+    if bad_time is not None:
+        for r in rows:
+            if (r["n"], r["method"]) == bad_time[:2]:
+                r[bad_time[2]] = float("nan")
+    return rows
 
 
 def test_worker_timeout_is_a_failure(tmp_path, monkeypatch):
@@ -79,3 +90,75 @@ def test_competitor_launcher_runs_and_writes_its_schema(tmp_path):
     assert (df["status"] == "ok").all(), df[["method", "status"]]
     for c in ("first_seconds", "steady_seconds", "n_matched", "max_abs_smd", "max_weight"):
         assert c in df.columns and df[c].notna().all(), c
+
+
+def _part4(tmp_path, monkeypatch, rows, preflight_ok=True):
+    rep = _load()
+    monkeypatch.setattr(rep, "OUT", tmp_path)
+    monkeypatch.setattr(rep, "find_rscript", lambda: "Rscript")
+    monkeypatch.setattr(rep, "run", _fake_run(rows, preflight_ok))
+    rep.part4([1000, 10000], 900, 1)
+    return rep.FAILURES
+
+
+def test_duplicate_cell_is_a_failure(tmp_path, monkeypatch):
+    f = _part4(tmp_path, monkeypatch, _rows(dup=(1000, "nearest")))
+    assert any("duplicate" in x for x in f)
+
+
+def test_nonfinite_successful_time_is_a_failure(tmp_path, monkeypatch):
+    f = _part4(tmp_path, monkeypatch, _rows(bad_time=(10000, "full", "r_first_seconds")))
+    assert any("nonfinite" in x and "full" in x for x in f)
+
+
+def test_missing_r_package_is_a_failure(tmp_path, monkeypatch):
+    f = _part4(tmp_path, monkeypatch, _rows(), preflight_ok=False)
+    assert any("R packages missing" in x for x in f)
+
+
+def _stochastic_rows():
+    rows = []
+    for ds in ("lalonde", "lalonde_dw", "nuclearplants"):
+        for seed in range(1, 31):
+            rows.append(dict(dataset=ds, method="genetic", setting=float(seed), seconds=1.0,
+                             matched_treated=5, matched_control=5, max_abs_smd=0.1,
+                             mean_abs_smd=0.05, status=None))
+        for tol in (0.1, 0.05, 0.01):
+            err = ds == "nuclearplants" and tol == 0.01
+            rows.append(dict(dataset=ds, method="cardinality", setting=tol,
+                             seconds=None if err else 1.0, matched_treated=None if err else 5,
+                             matched_control=None if err else 5,
+                             max_abs_smd=None if err else 0.01, mean_abs_smd=None if err else 0.01,
+                             status="error: no units were matched" if err else "optimal"))
+    return pd.DataFrame(rows)
+
+
+def test_stochastic_records_are_checked():
+    rep = _load()
+    good = _stochastic_rows()
+    assert rep.check_stochastic(good, "python") == []
+    # an exception serialized as a row of a successful process
+    bad = good.copy()
+    bad.loc[3, "status"] = "error: singular matrix"
+    assert any("singular" in m for m in rep.check_stochastic(bad, "python"))
+    # a missing case, a repeated case, a nonfinite result
+    assert rep.check_stochastic(good.drop(index=5), "python")
+    assert rep.check_stochastic(pd.concat([good, good.iloc[[0]]]), "python")
+    bad = good.copy()
+    bad.loc[7, "max_abs_smd"] = float("inf")
+    assert any("nonfinite" in m for m in rep.check_stochastic(bad, "python"))
+    # the documented empty design must stay an error
+    bad = good.copy()
+    i = bad.index[(bad.dataset == "nuclearplants") & (bad.setting == 0.01)][0]
+    bad.loc[i, ["status", "seconds", "matched_treated", "matched_control", "max_abs_smd",
+                "mean_abs_smd"]] = ["optimal", 1, 1, 1, 0.1, 0.1]
+    assert any("documented error" in m for m in rep.check_stochastic(bad, "python"))
+
+
+@pytest.mark.skipif(not (ROOT / "benchmark" / "results_paper").exists(),
+                    reason="stored results are in the repository archive, not in the sdist")
+def test_stored_stochastic_results_pass_the_checks():
+    rep = _load()
+    for side in ("python", "r"):
+        df = pd.read_csv(ROOT / "benchmark" / "results_paper" / "stochastic" / f"stochastic_{side}.csv")
+        assert rep.check_stochastic(df, side) == []

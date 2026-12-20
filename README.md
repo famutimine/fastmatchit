@@ -1,6 +1,6 @@
 # fastmatchit
 
-[![PyPI](https://img.shields.io/pypi/v/fastmatchit)](https://pypi.org/project/fastmatchit/) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25266452.svg)](https://doi.org/10.5281/zenodo.25266452)
+[![PyPI](https://img.shields.io/pypi/v/fastmatchit)](https://pypi.org/project/fastmatchit/) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25266189.svg)](https://doi.org/10.5281/zenodo.25266189)
 
 A Python port of R's **MatchIt**, built to scale. It covers every matching method,
 every distance option, and all balance summaries, plots and matched-data helpers. It
@@ -125,69 +125,49 @@ To repeat all checks against the saved R reference results (no R needed), clone 
 ## Speed
 
 Measured on a desktop PC (AMD Ryzen 5 5600G, 6 cores and 12 threads, 16 GiB RAM, Windows 11)
-with Python 3.12 and R 4.6.1 (MatchIt 4.8.2, optmatch 0.10.8), fastmatchit 0.1.5. The data are
-simulated with 8 covariates (6 continuous, 1 binary, 1 four-level factor) and about 28% treated
-units. Times are seconds for one `matchit()` call, including propensity score estimation
-(`summary` times `summary()` alone). R uses one thread (CRAN's reference BLAS), so fastmatchit
-was also limited to one thread; with all 12 threads its times changed by at most 11%.
-fastmatchit times are the median of 3 runs; R times are the median of 3 runs up to 100,000
-units and one run above. Each R run was limited to 15 minutes.
+with Python 3.12.9 and R 4.6.1 (MatchIt 4.8.2, optmatch 0.10.8), fastmatchit 0.1.6 (0.1.7 does not
+change the timed matching code). Both programs were timed in fresh processes, one thread each
+(R uses CRAN's reference BLAS); times are the first call of `matchit()` in a new process, after
+import, including propensity score estimation. fastmatchit times are medians of three processes;
+R times above 100,000 units come from one process. The paper's Table 6 and
+`benchmark/results_paper` give every measurement, including steady-state calls and runs with all
+threads.
 
 1,000,000 units (280,132 treated, 719,868 control):
 
 | Method | fastmatchit | R MatchIt | Speedup | Agreement |
 |---|---|---|---|---|
-| nearest | 1.93 s | 42.3 s | 22x | identical weights |
-| nearest, caliper 0.1 | 1.89 s | 8.73 s | 5x | identical weights |
-| nearest, 2:1 | 2.22 s | 675 s | 304x | identical weights |
-| nearest, with replacement | 1.77 s | 3.78 s | 2x | identical weights |
-| nearest, exact on a factor | 1.95 s | 205 s | 105x | identical weights |
-| nearest, Mahalanobis | 54.2 s | over 3 hours (time limit) * | over 199x | |
-| optimal pair | 2.64 s | out of memory already at 100,000 | | |
-| full | 7.37 s | out of memory already at 100,000 | | |
-| quick | 1.93 s | 9.73 s | 5x | identical weights |
-| subclass | 1.44 s | 4.18 s | 3x | identical weights |
-| cem | 0.50 s | 1.33 s | 3x | identical weights |
-| `summary()` | 5.00 s | 6.55 s | 1.3x | |
+| nearest | 2.4 s | 42 s | 18x | identical weights |
+| nearest, caliper 0.1 | 2.1 s | 8.7 s | 4.1x | identical weights |
+| nearest, 2:1 | 2.4 s | 675 s | 283x | identical weights |
+| nearest, with replacement | 2.1 s | 3.8 s | 1.8x | identical weights |
+| nearest, exact on a factor | 2.2 s | 205 s | 93x | identical weights |
+| nearest, Mahalanobis | 157 s | not finished within 3 hours |  |  |
+| nearest, Mahalanobis within 200 blocks | 11 s | 51 s | 4.5x | identical weights |
+| optimal pair | 3.0 s | out of memory at 100,000 |  |  |
+| full | 8.5 s | out of memory at 100,000 |  |  |
+| quick | 2.2 s | 9.7 s | 4.4x | identical weights |
+| subclass | 1.5 s | 4.2 s | 2.8x | identical weights |
+| cem | 0.5 s | 1.3 s | 2.5x | identical weights |
+| `summary()` | 5.1 s | 6.5 s | 1.3x | identical weights |
 
-\* Rerun once without the 15-minute limit and with a 3-hour limit instead. At 500,000 units R's
-Mahalanobis matching took 3,127 s against 16.7 s for fastmatchit (188x), with identical weights.
-
-Optimal and full matching at sizes R could handle: on 10,000 units, optimal pair matching took
-0.025 s (R: 6.5 s) and full matching 0.029 s (R: 148 s). Their matches had lower total distance
-than R's (by 0.1% and 29%), because optmatch rounds distances internally; an independent
-solver (scipy) confirms that fastmatchit's full match is the exact optimum.
-
-Start-up: `import fastmatchit` takes about 2 s. The first call of a method compiles its kernels
-(3 to 7 s on first use after installing, 0.3 to 0.4 s in later sessions, when the compiled code
-is cached on disk); later calls are not slowed. The times above exclude this, as R's exclude
-loading MatchIt.
+Where R finished, the weights were identical. At 1,000 units the comparison depends on the
+method: R's first call is faster for nearest neighbor matching (about 0.11 s against 0.27 s, most
+of it loading fastmatchit's cached compiled kernels), and fastmatchit is faster for optimal, full,
+subclassification and coarsened exact matching. Importing fastmatchit takes about 2 s, and the
+very first call after installation compiles and caches its kernels (3 to 7 s).
 
 ### 22 million units
 
-fastmatchit alone (R was not run at this size) on 2,000,000 treated and 20,000,000 control units
-with 20 covariates (16 continuous, 2 binary, 2 categorical), same PC, fastmatchit 0.1.5, one
-run per method:
+fastmatchit alone on 2,000,000 treated and 20,000,000 control units with 20 covariates, all
+threads, one run per method: 4 seconds (exact matching) to about 5 minutes (full matching and
+`summary()`), with a sampled peak memory of about 8.4 GiB; most of the time of the propensity
+score methods is the logistic regression on 22 million rows. `estimate_effect()` after nearest
+neighbor matching gave 1.9996 (CR2 standard error 0.0010) against a simulated effect of 2. The
+paper's Table 7 lists every configuration.
 
-| Method | `matchit()` time | Peak memory |
-|---|---|---|
-| nearest (also with caliper, 2:1, replacement or exact on a factor) | 77 to 83 s | 5.4 GiB |
-| optimal pair | 84 s | 5.8 GiB |
-| full | 5.0 min | 8.3 GiB |
-| quick | 86 s | 6.7 GiB |
-| subclass | 71 s | 5.1 GiB |
-| exact | 3.8 s | 4.3 GiB |
-| cem | 43 s | 9.5 GiB |
-| `summary()` after nearest | 5.1 min | 6.1 GiB |
-| `estimate_effect()` after nearest | 6.5 s | 7.6 GiB |
-
-Most of the time for the propensity score methods is the logistic regression on 22 million rows.
-The estimated effect was 1.9996 (standard error 0.0010) against a true simulated effect of 2.
-
-The complete results (including the run with 12 threads), and the kit that reproduces them (fixed
-seed, data checksums, package versions), are in the
-[benchmark folder of the GitHub repository](https://github.com/famutimine/fastmatchit/tree/main/benchmark);
-the results reported in the paper are in `benchmark/results_paper`.
+The kit that reproduces these results (fixed seeds, data checksums, package versions) is in the
+[benchmark folder of the GitHub repository](https://github.com/famutimine/fastmatchit/tree/main/benchmark).
 
 ## Notes
 
@@ -196,8 +176,8 @@ the results reported in the paper are in `benchmark/results_paper`.
 - `cardinality` is a MILP. It's exact, but solve time grows quickly with n; use `time=`
   to cap it.
 - Constrained full matching (`min_controls`, `max_controls`, `omit_fraction`) and
-  variable-ratio optimal matching use an LP solver (HiGHS). They're exact, but slower
-  than the unconstrained paths at millions of rows.
+  variable-ratio optimal matching use an LP solver (HiGHS). They report a Lagrangian lower bound
+  and are slower than the unconstrained paths at millions of rows.
 - `bart` is MCMC (75 trees x 4 chains by default). Use `distance_options=dict(n_chains=1)`
   for speed.
 

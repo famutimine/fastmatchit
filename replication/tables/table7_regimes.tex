@@ -1,0 +1,29 @@
+\begin{table}[t!]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+Regime & \% & \multicolumn{7}{c}{1{,}000{,}000 units, seconds} & 100{,}000 \\
+\cmidrule(lr){3-9}
+ & treated & Nearest & Within & Optimal & Full & Full, & Quick & CEM & Mahala- \\
+ & & & factor & pair & & caliper & & & nobis \\
+\midrule
+Baseline, seed 1 & 23 & 1.7 & 1.9 & 2.4 & 7.6 & 9.8 & 1.9 & 0.46 & 1.6 \\
+Baseline, seed 2 & 23 & 1.7 & 1.8 & 2.4 & 7.3 & 7.7 & 1.9 & 0.44 & 1.6 \\
+Baseline, seed 3 & 23 & 1.7 & 1.7 & 2.3 & 5.8 & 6.5 & 1.8 & 0.41 & 2.0 \\
+8\% treated & 8 & 2.0 & 2.1 & 2.3 & 6.2 & 7.2 & 2.3 & 0.42 & 0.74 \\
+48\% treated & 48 & 2.0 & 2.1 & 3.5 & 7.7 & 7.7 & 2.0 & 0.45 & 9.3 \\
+Poor overlap & 33 & 2.3 & 2.4 & 3.3 & 8.1 & 8.0 & 2.3 & 0.45 & 5.4 \\
+Tied scores & 29 & 16 & 16 & 2.4 & 23 & 24 & 1.7 & 0.43 & 9.9 \\
+500-level factor & 23 & 1.6 & 1.7 & 2.2 & 5.7 & 7.6 & 1.7 & 0.39 & 0.83 \\
+20 covariates & 27 & 2.7 & 2.5 & 3.0 & 8.0 & 8.5 & 2.4 & 2.1 & 151 \\
+Scarce controls (1.2:1) & 45 & 2.3 & 2.4 & 3.5 & 8.0 & 8.0 & 2.1 & 0.46 & 8.6 \\
+\bottomrule
+\end{tabular}
+\caption{\label{tab:regimes} \pkg{fastmatchit} across data regimes, one thread: time of the
+second call in a fresh process. The regimes are described in Section~\ref{sec:scale}; each
+changes one or two features of the simulation, and the realized sample differs between
+regimes. ``Within factor'': nearest neighbor within the levels of the factor. Mahalanobis
+matching uses all covariates (6, or 20) and was run at 100{,}000 units only.}
+\end{table}

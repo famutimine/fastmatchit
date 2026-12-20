@@ -183,8 +183,46 @@ def cohortmatch_run(key, d):
     return go, weights
 
 
+def matchstream_run(key, d):
+    # match-stream (out-of-core matching on Polars frames): match_nn() and match_cem(); the
+    # factor enters the score model as indicator variables, and exact matching and coarsened
+    # exact matching use the factor column itself
+    import polars as pl
+    import match_stream as ms
+    X = numeric_frame(d)
+    covs = list(X.columns)
+    X["treat"] = d["treat"].astype(int).to_numpy()
+    X["cat"] = d["cat"].astype(str).to_numpy()
+    X["rid"] = np.arange(len(d))
+    P = pl.from_pandas(X)
+    fml = "treat ~ " + " + ".join(covs)
+    nn = {"nearest": {}, "nearest_caliper": dict(caliper=0.1), "nearest_ratio2": dict(n_matches=2),
+          "nearest_replace": dict(replace=True), "nearest_exact": dict(exact="cat"),
+          "nearest_mahal": dict(distance="mahalanobis")}
+    if key in nn:
+        kw = nn[key]
+
+        def go():
+            return ms.match_nn(fml, P, id="rid", verbose=False, **kw)
+    elif key == "cem":
+        cont = ["x1", "x2", "x3", "x4", "x5", "x6"]
+
+        def go():
+            return ms.match_cem("treat ~ " + " + ".join(cont), P, id="rid", verbose=False,
+                                cutpoints={v: 4 for v in cont}, exact=["b1", "cat"])
+    else:
+        raise NotImplementedError
+
+    def weights(r):
+        w = r.weights().collect().to_pandas()
+        out = np.zeros(len(d))
+        out[w["rid"].to_numpy()] = w["weight"].to_numpy(float)
+        return out
+    return go, weights
+
+
 LIBS = {"fastmatchit": fastmatchit_run, "cohortmatch": cohortmatch_run, "pymatchit-causal": pymatchit_run, "psmpy": psmpy_run,
-        "pysmatch": pysmatch_run, "causalml": causalml_run}
+        "pysmatch": pysmatch_run, "causalml": causalml_run, "match-stream": matchstream_run}
 
 
 def main():

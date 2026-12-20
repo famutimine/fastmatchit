@@ -51,12 +51,22 @@ class EffectResult:
     df_resid: int | None = None
     df: float | None = None
     notes: list = field(default_factory=list)
+    diagnostics: dict = field(default_factory=dict)
+
+    @property
+    def distribution(self) -> str:
+        """Reference distribution of the statistic: "t" (CR2) or "normal"."""
+        return "t" if self.vcov == "CR2" else "normal"
 
     def to_frame(self) -> pd.DataFrame:
-        """One-row DataFrame with the estimate and its uncertainty."""
+        """One-row DataFrame with the estimate and its uncertainty. The statistic is the
+        estimate divided by its standard error; `distribution` names its reference law and
+        `df` gives the degrees of freedom of a t reference (missing for a normal one)."""
         lo, hi = _ci_labels(self.conf_level)
         return pd.DataFrame({"estimand": [self.estimand], "estimate": [self.estimate],
-                             "std_error": [self.std_error], "z": [self.statistic],
+                             "std_error": [self.std_error], "statistic": [self.statistic],
+                             "distribution": [self.distribution],
+                             "df": [self.df if self.df is not None else np.nan],
                              "p_value": [self.p_value], lo: [self.conf_low], hi: [self.conf_high],
                              "n": [self.n]})
 
@@ -75,8 +85,9 @@ class EffectResult:
             ("treatment x covariate interactions with " if self.interaction else "") +
             (", ".join(self.covariates) if len(self.covariates) <= 8
              else f"{len(self.covariates)} covariates"))
-        p = "<0.001" if self.p_value < 0.001 else f"{self.p_value:.3f}"
-        zt = "t" if self.df is not None else "z"
+        p = ("NA" if not np.isfinite(self.p_value) else
+             "<0.001" if self.p_value < 0.001 else f"{self.p_value:.3f}")
+        zt = "t" if self.vcov == "CR2" else "z"
         head = (f"{'Estimand':<9}{'Estimate':>12}{'Std. Error':>12}{zt:>8}"
                 f"{'Pr(>|' + zt + '|)':>10}{lo:>12}{hi:>12}")
         row = (f"{self.estimand:<9}{self.estimate:>12.4g}{self.std_error:>12.4g}"
@@ -154,29 +165,53 @@ def _keep_columns_gram(A, tol=1e-7):
     return np.array(keep, dtype=int)
 
 
-def _contrast_estimable(c, keep, k, Xw=None, A=None, rtol=1e-7):
-    """Is the contrast c identified by the weighted design? Every dropped (aliased) column j
-    equals a combination X_K b_j of the kept columns, so e_j - b_j spans the null space of
-    the design; c is estimable exactly when c . (e_j - b_j) = 0 for every dropped j. Returns
-    (estimable, list of (column index, discrepancy))."""
+def _contrast_estimable(c, keep, k, Xw=None, A=None, ref=None, rtol=1e-6):
+    """Is the contrast c identified by the weighted design? The test is made in equilibrated
+    coordinates, so that it does not depend on the units of any column: every nonzero column
+    of the weighted design is divided by its norm s_j and the contrast becomes c_j / s_j.
+    The null space of the equilibrated design (dimension k - len(keep), the number of aliased
+    columns) is taken from a singular value decomposition (an eigendecomposition of the
+    equilibrated Gram matrix on the large-data path), and c is estimable when its projection
+    on that null space is below rtol times its norm. A column that is zero in the matched
+    sample has a free coefficient: c is then estimable only if c_j is zero, judged against
+    ref[j], the largest magnitude of the variable behind that column (so again free of units).
+    Returns (estimable, list of (column index, share of the contrast in the null space))."""
     keep = np.asarray(keep, int)
-    dropped = [j for j in range(k) if j not in set(keep.tolist())]
+    if A is not None:
+        norms = np.sqrt(np.clip(np.diag(A), 0, None))
+    else:
+        norms = np.linalg.norm(Xw, axis=0)
+    zero = norms == 0
+    nz = np.nonzero(~zero)[0]
     bad = []
-    for j in dropped:
+    for j in np.nonzero(zero)[0]:
+        r = 1.0 if ref is None or not np.isfinite(ref[j]) or ref[j] <= 0 else float(ref[j])
+        if abs(c[j]) > rtol * r:
+            bad.append((int(j), 1.0))
+    nkeep_nz = len(set(keep.tolist()) & set(nz.tolist()))
+    null_dim = len(nz) - nkeep_nz
+    if null_dim > 0:
+        s = norms[nz]
+        ct = c[nz] / s
+        cn = np.linalg.norm(ct)
         if A is not None:
-            if A[j, j] <= 0:                      # zero column: its coefficient is free
-                b = np.zeros(len(keep))
-            else:
-                b = np.linalg.lstsq(A[np.ix_(keep, keep)], A[keep, j], rcond=None)[0]
+            At = A[np.ix_(nz, nz)] / np.outer(s, s)
+            lam, U = np.linalg.eigh((At + At.T) / 2)
+            N = U[:, :null_dim]                      # eigenvalues in ascending order
         else:
-            if not np.any(Xw[:, j]):
-                b = np.zeros(len(keep))
-            else:
-                b = np.linalg.lstsq(Xw[:, keep], Xw[:, j], rcond=None)[0]
-        disc = c[j] - c[keep] @ b
-        scale = abs(c[j]) + np.abs(c[keep]) @ np.abs(b) + 1e-300
-        if abs(disc) > rtol * max(scale, 1.0):
-            bad.append((j, float(disc)))
+            _, _, Vt = np.linalg.svd(Xw[:, nz] / s, full_matrices=Xw.shape[0] < len(nz))
+            N = Vt[-null_dim:].T                     # singular values in descending order
+        proj = N.T @ ct
+        share = float(np.linalg.norm(proj) / cn) if cn > 0 else 0.0
+        if share > rtol:
+            # name the aliased columns that carry the offending null directions
+            load = np.abs(N @ proj)
+            dropped = [j for j in nz if j not in set(keep.tolist())]
+            for j in dropped:
+                if load[np.searchsorted(nz, j)] > rtol * cn:
+                    bad.append((int(j), share))
+            if not any(j in dropped for j, _ in bad):
+                bad.append((int(dropped[0]) if dropped else int(nz[0]), share))
     return not bad, bad
 
 
@@ -209,6 +244,7 @@ def _cr2(X, w, resid, codes, G, c, return_p=False):
     alpha = np.zeros((k, G))
     beta = np.zeros((k, G))
     d = np.zeros(G)
+    lost = hh = max_lev = 0.0
     pvec = np.zeros(n) if return_p else None
     for ng in np.unique(sizes):
         if ng == 0:
@@ -230,13 +266,23 @@ def _cr2(X, w, resid, codes, G, c, return_p=False):
         ue = np.einsum("mij,mj->mi", Ag, eg)
         sg = np.einsum("mik,mi->mk", Xg, wg * ue)                    # X_g' W_g A_g e_g
         meat += sg.T @ sg
-        pg = np.einsum("mij,mj->mi", Ag, wg * np.einsum("mik,k->mi", Xg, Mc))
+        hg = wg * np.einsum("mik,k->mi", Xg, Mc)                     # W_g X_g M c
+        # with a singular B_g, A_g B_g A_g is the projector P_g on the range of B_g and the
+        # expected CR2 variance misses |(I - P_g) h_g|^2; measure that part
+        coef = np.einsum("mji,mj->mi", U, hg)
+        keep_ev = lam > tiny
+        lost += float((hg ** 2).sum() - (coef[keep_ev] ** 2).sum())
+        hh += float((hg ** 2).sum())
+        max_lev = max(max_lev, float((wg * np.einsum("mik,mik->mi", Zg, Zg)).max()))
+        pg = np.einsum("mij,mj->mi", Ag, hg)
         d[gs] = np.einsum("mi,mi->m", pg, pg)
         alpha[:, gs] = np.einsum("mik,mi->mk", Xg, pg).T
         beta[:, gs] = np.einsum("mik,mi->mk", Xg, wg * pg).T
         if return_p:
             pvec[idx.ravel()] = pg.ravel()
     V = M @ meat @ M
+    diag = {"cr2_lost_variance_share": max(0.0, float(lost / hh)) if hh > 0 else 0.0,
+            "max_leverage": float(max_lev), "smallest_cluster": int(sizes[sizes > 0].min())}
     # Gram matrix of the contrast's quadratic form: D + L'KL with L = [alpha; beta]
     L = np.vstack([alpha, beta])
     K = np.block([[MQM, -M], [-M, np.zeros((k, k))]])
@@ -245,7 +291,7 @@ def _cr2(X, w, resid, codes, G, c, return_p=False):
     KLL = K @ (L @ L.T)
     fro2 = (d ** 2).sum() + 2 * (d * lkl).sum() + np.trace(KLL @ KLL)
     df = float(tr ** 2 / fro2) if fro2 > 0 else np.nan
-    return (V, df, pvec) if return_p else (V, df)
+    return (V, df, diag, pvec) if return_p else (V, df, diag)
 
 
 def _cluster_sums(X, u, codes, G):
@@ -258,6 +304,8 @@ def _cluster_sums(X, u, codes, G):
 
 
 MIN_CLUSTERS_WARN = 20
+CR2_LOST_SHARE_MAX = 0.01   # largest share of the effect's variance CR2 may leave unestimated
+LOW_DF = 4.0                # Satterthwaite df below which a CR2 interval gets a warning
 
 
 def _vcov(X, w, resid, kind, clusters, notes=None):
@@ -358,7 +406,11 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         interval. ``"CR2"`` is the bias-reduced cluster-robust estimator of Bell and McCaffrey
         (2002) with a t interval on Satterthwaite degrees of freedom (Pustejovsky and Tipton
         2018), as in ``clubSandwich``; it is often better calibrated when a few subclasses
-        carry much of the weight.
+        carry much of the weight. CR2 cannot estimate the part of the variance carried by
+        residuals that the regression fits exactly within a subclass (for example the only
+        control in a covariate cell); when that part exceeds 1% of the variance, the estimate
+        is returned without standard error or interval, with an explanation, and
+        ``result.diagnostics`` gives the share. Degrees of freedom below 4 give a warning.
     cluster : str or list of str, optional
         Cluster variable(s) when ``vcov="cluster"``. Defaults to ``"subclass"``.
     interaction : bool
@@ -434,6 +486,7 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
     c_full[1] = 1.0
     if k0 and interaction:
         c_full[2 + k0:] = wt @ Xc[target]
+    cov_max = np.abs(Xc).max(axis=0) if k0 else np.zeros(0)
     del Xc
     large = X.size > _LARGE
     if large:
@@ -445,9 +498,14 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         raise ValueError("the treatment coefficient cannot be estimated (treatment is collinear "
                          "with the covariates)")
     if len(keep) < X.shape[1]:
+        # magnitude of the variable behind each column, used only for columns that are zero
+        # in the matched sample (their contrast entry must then be zero)
+        ref = np.ones(X.shape[1])
+        if k0 and interaction:
+            ref[2 + k0:] = cov_max
         ok_c, bad = _contrast_estimable(c_full, keep, X.shape[1],
                                         A=A if large else None,
-                                        Xw=None if large else X * np.sqrt(w)[:, None])
+                                        Xw=None if large else X * np.sqrt(w)[:, None], ref=ref)
         if not ok_c:
             cols = ", ".join(f"'{names[j]}'" for j, _ in bad)
             raise ValueError(
@@ -460,12 +518,19 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         X = np.asfortranarray(X[:, keep])
     names = [names[j] for j in keep]
     cvec = c_full[keep]
+    # solve in equilibrated coordinates (unit-norm weighted columns), so that the fit does
+    # not depend on the units of the covariates
     if large:
         A = A[np.ix_(keep, keep)]
-        beta = np.linalg.solve(A, _cross_vec(X, w, y))
+        sc = np.sqrt(np.diag(A))
+        beta = np.linalg.solve(A / np.outer(sc, sc), _cross_vec(X, w, y) / sc) / sc
     else:
         sw = np.sqrt(w)
-        beta, *_ = np.linalg.lstsq(X * sw[:, None], y * sw, rcond=None)
+        Xw = X * sw[:, None]
+        sc = np.linalg.norm(Xw, axis=0)
+        beta, *_ = np.linalg.lstsq(Xw / sc, y * sw, rcond=None)
+        beta = beta / sc
+        del Xw
     resid = y - X @ beta
 
     # standard error type
@@ -504,13 +569,15 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
     else:
         cluster = None
     notes = []
+    inference_ok = True
+    diagnostics = {}
     n_clusters = None
     if clusters is not None:
         n_clusters = {c: int(clusters[c].nunique()) for c in clusters.columns}
         few = [c for c, g in n_clusters.items() if g < MIN_CLUSTERS_WARN]
         if few and min(n_clusters.values()) >= 2:
             notes.append(f"few clusters ({', '.join(f'{c}: {n_clusters[c]}' for c in few)}); "
-                         "cluster-robust standard errors and normal intervals may be unreliable")
+                         "cluster-robust standard errors and their intervals may be unreliable")
     df_t = None
     if vcov == "CR2":
         codes, uniq = pd.factorize(clusters[cluster[0]], sort=False)
@@ -519,7 +586,27 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         if n <= X.shape[1]:
             raise ValueError(f"no residual degrees of freedom: {n} rows for {X.shape[1]} "
                              "coefficients; use fewer covariates or interaction=False")
-        V, df_t = _cr2(X, w, resid, np.asarray(codes), len(uniq), cvec)
+        V, df_t, diagnostics = _cr2(X, w, resid, np.asarray(codes), len(uniq), cvec)
+        diagnostics["df"] = df_t
+        share = diagnostics["cr2_lost_variance_share"]
+        if share > CR2_LOST_SHARE_MAX:
+            inference_ok = False
+            notes.append(
+                f"CR2 inference unavailable: {100 * share:.1f}% of the variance of the effect "
+                "estimate comes from residuals that the regression fits exactly within their "
+                "subclass (for example a covariate cell with a single control), and CR2 cannot "
+                "estimate that part; the point estimate is returned without a standard error. "
+                "Coarsen or drop the sparse covariate, use interaction=False, or match with "
+                "more controls per cell")
+        elif not np.isfinite(df_t) or df_t <= 0:
+            inference_ok = False
+            notes.append("CR2 Satterthwaite degrees of freedom are undefined; inference is "
+                         "unavailable")
+        elif df_t < LOW_DF:
+            notes.append(f"CR2 Satterthwaite degrees of freedom are very small ({df_t:.2f}) "
+                         f"although there are {len(uniq)} subclasses: a few subclasses carry "
+                         "most of the information about the effect, so the t interval is wide "
+                         "and its calibration depends on the design")
     else:
         V = _vcov(X, w, resid, vcov, clusters, notes)
 
@@ -536,15 +623,16 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         notes.append("the estimated standard error is zero; inference is unavailable")
         se = np.nan
     else:
-        se = float(np.sqrt(var))
+        se = float(np.sqrt(var)) if inference_ok else np.nan
     for t in notes:
         warnings.warn(t, UserWarning, stacklevel=2)
     ok_se = np.isfinite(se) and se > 0
     z = est / se if ok_se else np.nan
-    if df_t is not None and np.isfinite(df_t):
-        # CR2: t reference distribution with Satterthwaite degrees of freedom
-        pval = float(2 * stats.t.sf(abs(z), df_t)) if ok_se else np.nan
-        q = stats.t.ppf(1 - (1 - conf_level) / 2, df_t)
+    if vcov == "CR2":
+        # CR2: t reference distribution with Satterthwaite degrees of freedom (never normal)
+        okdf = df_t is not None and np.isfinite(df_t) and df_t > 0
+        pval = float(2 * stats.t.sf(abs(z), df_t)) if ok_se and okdf else np.nan
+        q = stats.t.ppf(1 - (1 - conf_level) / 2, df_t) if okdf else np.nan
     else:
         pval = float(2 * stats.norm.sf(abs(z))) if ok_se else np.nan
         q = stats.norm.ppf(1 - (1 - conf_level) / 2)
@@ -559,4 +647,5 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
                         n_control=int((a == 0).sum()), covariates=cov_names,
                         interaction=interaction, coefficients=coef,
                         contrast=pd.Series(cvec, index=names), n_clusters=n_clusters,
-                        df_resid=int(n - X.shape[1]), df=df_t, notes=notes)
+                        df_resid=int(n - X.shape[1]), df=df_t, notes=notes,
+                        diagnostics=diagnostics)

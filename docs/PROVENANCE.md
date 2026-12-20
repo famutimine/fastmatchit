@@ -35,7 +35,7 @@ software:
     USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Versions 0.1.0 to 0.1.5 declared GPL-2.0-or-later. Because `_quick.py` and `_genetic.py`
-translate GPL-3 code, version 0.1.6 corrects the license.
+translate GPL-3 code, version 0.1.6 corrected the license.
 
 ### Terms of the translated GPL-3 material
 
@@ -53,7 +53,8 @@ The license fields of the R sources differ in whether later versions of the GPL 
 The author's own code is offered under GPL-3.0-or-later. Because the distribution contains
 GPL-3.0-only files, the package as a whole can be redistributed under version 3 of the GPL;
 the package metadata states the license expression `GPL-3.0-or-later AND GPL-3.0-only`
-accordingly. This section records provenance and the terms the sources declare; it is not a
+accordingly, and the Zenodo deposits record GPL-3.0-only for the combined work with these
+component terms in their notes. This section records provenance and the terms the sources declare; it is not a
 legal opinion.
 
 ## Bundled data

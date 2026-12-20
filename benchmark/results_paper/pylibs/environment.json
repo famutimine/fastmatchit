@@ -7,5 +7,7 @@
  "psmpy": "0.3.16",
  "pysmatch": "2.3.0",
  "causalml": "0.18.0",
- "date": "2026-12-19 18:00"
+ "date": "2026-12-19 18:00",
+ "match-stream": "0.1.0",
+ "date_match_stream": "2026-12-20 08:51"
 }

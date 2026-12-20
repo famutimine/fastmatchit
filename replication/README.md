@@ -1,14 +1,15 @@
 # Replication materials
 
 For the paper "fastmatchit: Fast and Scalable Matching for Causal Inference in Python"
-(fastmatchit 0.1.6).
+(fastmatchit 0.1.7).
 
 ## Contents
 
 | Path | What it is |
 |---|---|
 | `replication/replication.py` | Reproduces Section 4, Tables 2 to 4, the solver and effect checks, and Table 5 and Figure 3 up to 100,000 units; `--tables-only` rebuilds all tables, the numbers quoted in the text and Figure 3 from the stored results |
-| `replication/requirements-replication.txt` | The pinned reference environment (Python 3.12.9) |
+| `replication/requirements-replication.txt` | The pinned reference environment (Python 3.12.9 on Windows; the Linux runs used Python 3.13.18 with the same packages). This is the file to install; the `uv pip freeze` lists in `benchmark/results_paper/environments` and `acceptance` are provenance and contain local file references |
+| `replication/tables/` | The generated tables, macros and data files included by the manuscript; `--tables-only` and `tests/test_tables.py` regenerate them and require identical files |
 | `tests/` | The test suite, with the stored R reference results (`tests/fixtures/`) and the scripts that build them (`tests/validation/make_reference.py`, `tests/effect_reference.R`) |
 | `tests/validation/ledger.py` | The case ledger of the comparison with R (Table 2) |
 | `tests/validation/stochastic.py` | Genetic and cardinality matching over seeds and tolerances (Table 3) |
@@ -16,7 +17,7 @@ For the paper "fastmatchit: Fast and Scalable Matching for Causal Inference in P
 | `benchmark/results_paper/` | Every result reported in the paper, with raw statuses, data checksums and the environment of each run |
 | `docs/` | Usage guide, reference manual (`API.md`) and provenance of translated code and data (`PROVENANCE.md`) |
 
-## Short route (about 15 minutes, no R needed for most checks)
+## Short route (about 30 minutes with R; R is optional for most checks)
 
 From the folder that contains these files:
 
@@ -36,10 +37,12 @@ any check fails; there are no expected failures.
     .venv/bin/python replication/replication.py --run-r      # also rebuild the R references
 
 R 4.6.1 with MatchIt 4.8.2, optmatch 0.10.8, quickmatch 0.2.3, scclust 0.2.5, Matching
-4.10-15, rgenoud, highs, sandwich 3.1-3, marginaleffects 1.0.0 and jsonlite:
-`Rscript benchmark/install_r_packages.R`, then check the installed versions with
-`Rscript -e "packageVersion('MatchIt')"` (CRAN may install newer versions; the stored
-references record the versions that produced them). The paper used R as distributed by CRAN,
+4.10-15, rgenoud 5.9-0.11, highs 1.15.1-2, sandwich 3.1-3, marginaleffects 1.0.0, clubSandwich
+0.7.1 and jsonlite: `Rscript benchmark/install_r_packages.R` installs them, and
+`Rscript benchmark/check_r_packages.R` prints each installed version next to the paper's and
+exits with an error if a package is missing. The replication script runs this check before every
+R step and fails if a package is missing (CRAN may install newer versions; the stored references
+record the versions that produced them). The paper used R as distributed by CRAN,
 with its reference BLAS; exact floating-point ties can be broken differently with other
 builds (see `tests/validation/README.md`).
 
@@ -88,7 +91,15 @@ reported in the paper are in `benchmark/results_paper/`:
 | Table 4 (coverage of effect intervals) | `inference/` |
 | Effect references | `effect/` |
 
-Each folder holds the results table (`.csv`, and `.md` where produced), the software and
-hardware details (`environment.json`) and, for failed runs, the error output (`*.stderr.txt`).
+What is preserved differs by study:
+
+| Folder | Preserved |
+|---|---|
+| `validation/`, `stochastic/` | Case ledgers and every per-run record, with environments |
+| `main_1thread/`, `main_mt/`, `r_rerun/` | Every process's first and steady times and statuses, environments; error output of failed workers |
+| `pylibs/` | Results, per-process records (`per_process.csv`: times, status and SHA-256 of each process's weights), error output of every process (`pylibs_stderr.tgz`), environment; the raw weight files (95 MB) are not included |
+| `big/`, `regimes/`, `cold_start/` | One record per run with timing, memory and solver statuses; no separate environment file (same software as the speed runs of the same days). In `big/results_big.csv` the `estimate_effect` row with the HC1 default is marked superseded by `results_effect.csv` |
+| `inference/` | Every scenario with design, noise model, seed, exact SD, mean and RMS SE, expected CR2 SE, unestimated share, df, coverage counts and Monte Carlo intervals |
+| `acceptance/` | The referee's acceptance script results from the source and wheel installations of 0.1.7, the R preflight and the Windows test log |
 In `main_1thread/results.csv`, the column `r_source` marks the R cells reused from the earlier
 single-call run above 100,000 units. `python benchmark/plot_paper_figure.py` redraws Figure 3.

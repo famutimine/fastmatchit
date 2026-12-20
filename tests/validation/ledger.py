@@ -178,6 +178,9 @@ def _cost(sub, x, t):
 
 
 def _ess(w):
+    """Effective sample size of the returned matching weights (Kish), the quantity reported in
+    the ess_* columns. With sampling weights, the ess_*_product columns use the products of
+    matching and sampling weights."""
     w = w[w > 0]
     return float(w.sum() ** 2 / (w ** 2).sum()) if len(w) else 0.0
 
@@ -296,6 +299,13 @@ def classify(ds, cfg, ref):
                matched_control_r=int(((rw > 0) & (t == 0)).sum()),
                ess_control_py=_ess(w[t == 0]), ess_control_r=_ess(rw[t == 0]),
                ess_treated_py=_ess(w[t == 1]), ess_treated_r=_ess(rw[t == 1]))
+    sw_col = cfg["py"].get("s_weights")
+    if sw_col:
+        sw = d[sw_col].to_numpy(float)
+        row.update(ess_control_product_py=_ess(w[t == 0] * sw[t == 0]),
+                   ess_control_product_r=_ess(rw[t == 0] * sw[t == 0]))
+    else:
+        row.update(ess_control_product_py=np.nan, ess_control_product_r=np.nan)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         sm = m.summary().sum_matched

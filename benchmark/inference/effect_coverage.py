@@ -8,6 +8,16 @@ standard errors of estimate_effect() are computed in vectorized form; one draw p
 checked against the public function. Two intervals are compared:
     "HC1, normal"  cluster-robust HC1 (sandwich::vcovCL default) with a normal quantile
     "CR2, t"       bias-reduced CR2 with Satterthwaite degrees of freedom (clubSandwich)
+The four "support" designs hold 40 pairs fixed (distance zero) with 20 treated and k
+controls at x = 1 (k = 1, 2, 10, 20) and y = 2 * treat + e, e standard normal; they test
+limited support with a correctly specified mean. With k = 1 the regression fits the single
+control exactly and CR2 misses most of the variance; the public function then withholds
+inference, which the "public_inference" column records. The support designs use 50,000
+draws and a common seed (11617), as in the referee's experiment.
+Each row records the design, estimand, noise model, seed, the exact SD of the estimate, the
+mean and root mean squared standard errors, the expected CR2 variance under the working
+model (exact variance times one minus the unestimated share), the df, the coverage counts
+and exact binomial 95% intervals for Monte Carlo error.
 Usage: python effect_coverage.py OUTDIR [--reps 10000] [--seed 9812]
 """
 import argparse
@@ -79,8 +89,20 @@ def design(name):
     raise ValueError(name)
 
 
+def support_design(k):
+    t = np.repeat([1, 0], 40)
+    x = np.r_[np.arange(40) < 20, np.arange(40) < k].astype(int)
+    d = pd.DataFrame(dict(treat=t, x=x))
+    m = fm.matchit("treat ~ x", data=d, distance=np.zeros(80))
+    return (f"40 pairs, {k} control{'s' if k > 1 else ''} with x = 1", m,
+            lambda md: np.ones(len(md)))
+
+
 DESIGNS = ["lalonde_full", "lalonde_full_het", "lalonde_full_ate", "lalonde_nearest",
-           "sim_full", "sim_full_het"]
+           "sim_full", "sim_full_het", "support_1", "support_2", "support_10", "support_20"]
+NOISE = {"lalonde_full_het": "normal, sd exp(0.5 z_age) x (1.5 if treated)",
+         "sim_full_het": "normal, sd exp(0.5 x1)"}
+SUPPORT_REPS, SUPPORT_SEED = 50000, 11617
 
 
 def pieces(m):
@@ -103,12 +125,17 @@ def pieces(m):
 
 
 def run(name, reps, seed):
-    label, m, sdf = design(name)
+    if name.startswith("support_"):
+        label, m, sdf = support_design(int(name.split("_")[1]))
+        reps, seed = SUPPORT_REPS, SUPPORT_SEED
+    else:
+        label, m, sdf = design(name)
     md, X, w, codes, G, c = pieces(m)
     n, k = X.shape
-    g = design_mean = None
-    # mean function: standardized age (LaLonde) or x1 (simulation)
-    if "age" in md:
+    # mean function: standardized age (LaLonde), x1 (simulation) or none (support designs)
+    if name.startswith("support_"):
+        gx = np.zeros(n)
+    elif "age" in md:
         d0 = fm.load_lalonde()
         gx = ((md["age"] - d0["age"].mean()) / d0["age"].std()).to_numpy(float)
     else:
@@ -130,7 +157,7 @@ def run(name, reps, seed):
     np.add.at(S, codes, U)
     var_hc1 = G / (G - 1) * (n - 1) / (n - k) * (S ** 2).sum(0)
     # CR2: c'V c = sum_g (p_g' e_g)^2 with p_g = A_g W_g X_g M c; df from _cr2()
-    _, df, pfull = _cr2(X, w, E[:, 0], codes, G, c, return_p=True)
+    _, df, cdiag, pfull = _cr2(X, w, E[:, 0], codes, G, c, return_p=True)
     Uq = pfull[:, None] * E
     S2 = np.zeros((G, reps))
     np.add.at(S2, codes, Uq)
@@ -140,8 +167,11 @@ def run(name, reps, seed):
     md2["yy"] = Y[:, 0]
     r1 = fm.estimate_effect(m, "yy", data=md2, vcov="cluster")
     r2 = fm.estimate_effect(m, "yy", data=md2, vcov="CR2")
+    public = "available" if np.isfinite(r2.std_error) else "withheld"
     chk = max(abs(r1.estimate - est[0]), abs(r1.std_error - np.sqrt(var_hc1[0])) / r1.std_error,
-              abs(r2.std_error - np.sqrt(var_cr2[0])) / r2.std_error, abs(r2.df - df) / df)
+              abs(r2.estimate - est[0]),
+              abs(r2.std_error - np.sqrt(var_cr2[0])) / r2.std_error if public == "available"
+              else 0.0, abs(r2.df - df) / df)
     assert chk < 1e-8, (name, chk)
     exact_sd = float(np.sqrt((h ** 2 * sd ** 2).sum()))
     z = stats.norm.ppf(0.975)
@@ -154,13 +184,21 @@ def run(name, reps, seed):
     def ci(x):
         lo, hi = stats.beta.ppf([0.025, 0.975], [x + 0.0, x + 1.0], [reps - x + 1.0, reps - x + 0.0])
         return float(np.nan_to_num(lo, nan=0.0)), float(np.nan_to_num(hi, nan=1.0))
+    lost = cdiag["cr2_lost_variance_share"]
     out = dict(design=label, key=name, n=n, clusters=G, k=k, estimand=m.estimand,
+               noise=NOISE.get(name, "normal, sd 1"), response_model="correctly specified",
                largest_cluster_weight_share=float(csum.max()),
                ess=float(1 / (wts ** 2).sum()), reps=reps, seed=seed,
                true_effect=2.0, mean_estimate=float(est.mean()), exact_sd=exact_sd,
                empirical_sd=float(est.std(ddof=1)),
                hc1_mean_se=float(np.sqrt(var_hc1).mean()),
-               cr2_mean_se=float(np.sqrt(var_cr2).mean()), cr2_df=float(df),
+               hc1_rms_se=float(np.sqrt(var_hc1.mean())),
+               cr2_mean_se=float(np.sqrt(var_cr2).mean()),
+               cr2_rms_se=float(np.sqrt(var_cr2.mean())),
+               cr2_expected_se=float(exact_sd * np.sqrt(1 - lost)) if not NOISE.get(name)
+               else np.nan,
+               cr2_lost_share=float(lost), cr2_df=float(df), public_inference=public,
+               hc1_covered=int(cov1.sum()), cr2_covered=int(cov2.sum()),
                hc1_coverage=float(cov1.mean()), cr2_coverage=float(cov2.mean()),
                hc1_ci=ci(int(cov1.sum())), cr2_ci=ci(int(cov2.sum())), api_check=float(chk))
     return out
