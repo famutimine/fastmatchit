@@ -1,0 +1,57 @@
+........................................................................ [ 14%]
+........................................................................ [ 28%]
+........................................................................ [ 42%]
+......F................................................................. [ 57%]
+........................................................................ [ 71%]
+........................................................................ [ 85%]
+.......................................................................  [100%]
+================================== FAILURES ===================================
+______________ test_generated_tables_match_the_committed_copies _______________
+
+tmp_path = WindowsPath('C:/Users/famut/conda_tmp/pytest-of-famut/pytest-11/test_generated_tables_match_th0')
+
+    @pytest.mark.skipif(not STORED.exists(), reason="stored results are in the repository archive, "
+                        "not in the source distribution")
+    def test_generated_tables_match_the_committed_copies(tmp_path):
+        r = subprocess.run([sys.executable, str(ROOT / "replication" / "make_tables.py"), str(tmp_path)],
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr[-2000:]
+        ref = ROOT / "replication" / "tables"
+        names = sorted(p.name for p in ref.iterdir())
+        assert names == sorted(p.name for p in tmp_path.iterdir())
+        for name in names:
+>           assert (tmp_path / name).read_bytes() == (ref / name).read_bytes(), name
+E           AssertionError: cardinality_sizes.csv
+E           assert b'dataset,tol...ror,error\r\n' == b'dataset,tol...error,error\n'
+E             
+E             At index 32 diff: b'\r' != b'\n'
+E             Use -v to get more diff
+
+tests\test_tables.py:24: AssertionError
+============================== warnings summary ===============================
+tests/test_effect.py::test_against_r_on_identical_matched_sets[full_ate_cr2]
+tests/test_effect.py::test_ate_full_and_subclass
+  C:\Users\famut\Desktop\fastmatchit\venv017_src\Lib\site-packages\fastmatchit\_api.py:591: UserWarning: CR2 Satterthwaite degrees of freedom are very small (2.40) although there are 101 subclasses: a few subclasses carry most of the information about the effect, so the t interval is wide and its calibration depends on the design
+    return estimate_effect(self, outcome, covariates=covariates, estimand=estimand, data=data,
+
+tests/test_formula_dot.py::test_dot_matches_explicit_formula
+tests/test_formula_dot.py::test_dot_matches_explicit_formula
+  C:\Users\famut\Desktop\fastmatchit\venv017_src\Lib\site-packages\fastmatchit\_nearest.py:349: UserWarning: fewer control units than treated units; not all treated units will get a match
+    warnings.warn(f"fewer {tc[1]} units than {tc[0]} units; not all {tc[0]} units will get a match",
+
+tests/test_glm.py::test_separation_and_rank_warnings
+  C:\Users\famut\Desktop\fastmatchit\venv017_src\Lib\site-packages\fastmatchit\_api.py:241: RuntimeWarning: glm: algorithm did not converge
+    ps, model = DIST.estimate_ps(kind, link, rhs, data, treat,
+
+tests/test_parity.py::test_weights_and_balance_match_r[nearest_exact]
+  C:\Users\famut\Desktop\fastmatchit\venv017_src\Lib\site-packages\fastmatchit\_nearest.py:342: UserWarning: fewer control units than treated units in some `exact` strata; not all treated units will get a match
+    warnings.warn(f"fewer {tc[1]} units than {tc[0]} units in some `exact` strata; "
+
+tests/test_parity.py::test_weights_and_balance_match_r[nearest_atc]
+  C:\Users\famut\Desktop\fastmatchit\venv017_src\Lib\site-packages\fastmatchit\_nearest.py:349: UserWarning: fewer treated units than control units; not all control units will get a match
+    warnings.warn(f"fewer {tc[1]} units than {tc[0]} units; not all {tc[0]} units will get a match",
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_tables.py::test_generated_tables_match_the_committed_copies
+1 failed, 502 passed, 7 warnings in 319.85s (0:05:19)
