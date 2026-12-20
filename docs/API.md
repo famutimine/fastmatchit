@@ -1,4 +1,4 @@
-# fastmatchit 0.1.6 reference manual
+# fastmatchit 0.1.7 reference manual
 
 This manual lists every public function and object with its arguments, defaults, return
 values, warnings and errors. `docs/USAGE.md` shows the same functions next to the equivalent

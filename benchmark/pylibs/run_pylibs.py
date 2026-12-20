@@ -15,6 +15,7 @@ configuration failed at a smaller size). Standard error of every worker is kept 
 Results: pylibs/results_pylibs/ (results.csv, results.md, raw/, environment.json).
 """
 import argparse
+import hashlib
 import json
 import pathlib
 import platform
@@ -101,6 +102,7 @@ def main():
             env = {**old, **{k: v for k, v in env.items() if k in a.libs or k in ("date",)}}
             (out / "environment.json").write_text(json.dumps(env, indent=1))
     failed = set()
+    perproc = []
     for n in a.sizes:
         csv = rb.DATA / f"sim_{n}.csv"
         if not csv.exists():
@@ -115,7 +117,7 @@ def main():
                     rec["status"] = "not attempted (failed at a smaller size)"
                     rows.append(rec)
                     continue
-                firsts, steadies, r = [], [], None
+                firsts, steadies, r, w0, wdiff = [], [], None, None, 0.0
                 for proc in range(a.processes):
                     f = out / "raw" / f"{lib}_{key}_{n}_p{proc}.json"
                     cmd = [sys.executable, str(HERE / "bench_lib.py"), lib, key, str(csv), str(f),
@@ -135,6 +137,18 @@ def main():
                     firsts.append(r["first_seconds"])
                     if r.get("steady_seconds") is not None:
                         steadies.append(r["steady_seconds"])
+                    wp = np.asarray(r["weights"], float)
+                    perproc.append(dict(library=lib, method=key, n=n, process=proc, status="ok",
+                                        first_seconds=r["first_seconds"],
+                                        steady_seconds=r.get("steady_seconds"),
+                                        steady_all=" ".join(f"{x:.6g}" for x in r.get("steady_all") or []),
+                                        n_nonzero_weights=int((wp != 0).sum()),
+                                        weights_sha256=hashlib.sha256(
+                                            json.dumps(r["weights"]).encode()).hexdigest()))
+                    if w0 is None:
+                        w0 = wp
+                    else:
+                        wdiff = max(wdiff, float(np.abs(wp - w0).max()))
                 if r is None or r.get("status") != "ok":
                     rows.append(rec)
                     print(f"n={n:>8} {lib:17s} {key:16s} {rec['status'][:60]}", flush=True)
@@ -149,7 +163,11 @@ def main():
                                n_treated_matched=int(((w > 0) & (treat == 1)).sum()),
                                n_control_matched=int(((w > 0) & (treat == 0)).sum()),
                                max_weight=float(w.max()),
-                               max_abs_smd=round(max_abs_smd(d, w), 4))
+                               max_abs_smd=round(max_abs_smd(d, w), 4),
+                               # the reported design is the last process's; the others are
+                               # compared with it here
+                               same_design_all_processes=bool(wdiff == 0.0),
+                               max_weight_diff_across_processes=wdiff)
                     rf = rraw / f"r_{key}_{n}.json"
                     if rf.exists():
                         R = json.loads(rf.read_text())
@@ -175,6 +193,7 @@ def main():
                       f"{rec.get('first_seconds', float('nan')):9.3f}s  maxSMD={rec.get('max_abs_smd', '')}  "
                       f"{rec.get('vs_R', '')}", flush=True)
                 pd.DataFrame(rows).to_csv(out / "results.csv", index=False, lineterminator="\n")
+                pd.DataFrame(perproc).to_csv(out / "per_process.csv", index=False, lineterminator="\n")
 
     order = {lib: i for i, lib in enumerate(LIB_METHODS)}
     df = pd.DataFrame(rows)

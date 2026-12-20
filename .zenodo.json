@@ -2,7 +2,8 @@
   "title": "fastmatchit: fast, scalable matching for causal inference in Python",
   "description": "A Python implementation of the matching methods of the R package MatchIt (nearest neighbor, optimal pair, optimal full, generalized full, genetic, exact, coarsened exact, cardinality and subclassification), with balance diagnostics, plots and effect estimation, designed for data with millions of units.",
   "upload_type": "software",
-  "license": "GPL-3.0-or-later",
+  "license": "GPL-3.0-only",
+  "notes": "Component terms: the file translated from the R package Matching (src/fastmatchit/_genetic.py) and the two datasets taken from it (lalonde_dw.csv, ggi.csv) are licensed under GPL-3.0-only; all other files are licensed under GPL-3.0-or-later. The combined work is therefore distributed under GPL-3.0-only (SPDX expression of the package: GPL-3.0-or-later AND GPL-3.0-only). See LICENSE and docs/PROVENANCE.md.",
   "creators": [{"name": "Famutimi, Olubusayo Daniel"}],
   "keywords": ["matching", "propensity score", "causal inference", "MatchIt", "observational studies"]
 }

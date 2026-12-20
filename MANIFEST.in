@@ -1,7 +1,7 @@
 include README.md LICENSE CHANGELOG.md CITATION.cff
 recursive-include docs *.md *.png
 recursive-include tests *.py *.R *.json *.gz *.csv *.md
-recursive-include replication *.py *.md *.txt *.csv
+recursive-include replication *.py *.md *.txt *.csv *.tex
 recursive-include benchmark *.py *.R *.json *.md *.txt *.bat *.ps1
 prune benchmark/data
 prune benchmark/data_v2

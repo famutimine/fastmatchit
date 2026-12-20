@@ -1,0 +1,24 @@
+"""The paper's generated tables and quoted numbers must be reproducible from the stored results:
+regenerating them must give byte-identical files to the copies in replication/tables/, which
+are the files the manuscript includes."""
+import pathlib
+import subprocess
+import sys
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+STORED = ROOT / "benchmark" / "results_paper"
+
+
+@pytest.mark.skipif(not STORED.exists(), reason="stored results are in the repository archive, "
+                    "not in the source distribution")
+def test_generated_tables_match_the_committed_copies(tmp_path):
+    r = subprocess.run([sys.executable, str(ROOT / "replication" / "make_tables.py"), str(tmp_path)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-2000:]
+    ref = ROOT / "replication" / "tables"
+    names = sorted(p.name for p in ref.iterdir())
+    assert names == sorted(p.name for p in tmp_path.iterdir())
+    for name in names:
+        assert (tmp_path / name).read_bytes() == (ref / name).read_bytes(), name

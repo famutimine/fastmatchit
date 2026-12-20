@@ -199,7 +199,7 @@ def _contrast_estimable(c, keep, k, Xw=None, A=None, ref=None, rtol=1e-6):
             lam, U = np.linalg.eigh((At + At.T) / 2)
             N = U[:, :null_dim]                      # eigenvalues in ascending order
         else:
-            _, _, Vt = np.linalg.svd(Xw[:, nz] / s, full_matrices=True)
+            _, _, Vt = np.linalg.svd(Xw[:, nz] / s, full_matrices=Xw.shape[0] < len(nz))
             N = Vt[-null_dim:].T                     # singular values in descending order
         proj = N.T @ ct
         share = float(np.linalg.norm(proj) / cn) if cn > 0 else 0.0
