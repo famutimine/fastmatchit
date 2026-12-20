@@ -8,6 +8,9 @@ Every configuration is classified into exactly one category:
   tie at first divergence      nearest neighbor: the first unit (in matching order) whose
                                match differs has two candidates at the same distance (within
                                1e-9 of the distance scale) under both packages' distances
+  tie at first divergence,     as above with fastmatchit's distances only, for a covariate
+  R side not checked           distance whose divergence on this platform is not among the
+                               stored R distances (other BLAS builds); never in the paper
   unresolved                   any other difference (counted, never explained away)
   lower total distance         optimal/full: smaller total within-subclass distance than R
   equal total distance         optimal/full: same total (identical or different subclasses)
@@ -244,7 +247,14 @@ def _first_divergence(ds, cfg, d, m, ref, py_pairs, r_pairs):
                 tie_r = abs(ra - rb) <= TIE_TOL * max(abs(ra), abs(rb), 1e-300)
             else:
                 out["r_check"] = "R distances not available"
-        out["verdict"] = "tie at first divergence" if (tie_py and tie_r) else "unresolved"
+        if tie_py and tie_r:
+            out["verdict"] = "tie at first divergence"
+        elif tie_py and out.get("r_check") == "R distances not available":
+            # the stored R distances cover the divergences observed on the platforms of the
+            # paper; another build of the linear algebra libraries can diverge elsewhere
+            out["verdict"] = "tie at first divergence, R side not checked"
+        else:
+            out["verdict"] = "unresolved"
         return out
     return dict(verdict="unresolved", note="no divergence found in pair lists")
 

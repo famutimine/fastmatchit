@@ -72,7 +72,7 @@ def table2(stored, N):
     led = pd.read_csv(stored / "validation" / "windows" / "validation_ledger.csv")
     lin = pd.read_csv(stored / "validation" / "linux" / "validation_ledger.csv")
     bad = set(led.category) - set(CATS)
-    if bad:
+    if bad:                     # e.g. an unchecked tie: the paper's ledgers must not have one
         raise SystemExit(f"unexpected categories in the ledger: {bad}")
     rows = []
     tot = {c: 0 for c in CATS}
