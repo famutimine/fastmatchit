@@ -25,3 +25,15 @@ def test_generated_tables_match_the_committed_copies(tmp_path):
         assert b"\r\n" not in new, f"{name} written with CRLF line endings"
         # a checkout may convert the committed copies to CRLF (git autocrlf)
         assert new == (ref / name).read_bytes().replace(b"\r\n", b"\n"), name
+
+
+@pytest.mark.skipif(not STORED.exists(), reason="stored results are in the repository archive, "
+                    "not in the source distribution")
+def test_figure3_plots_the_recorded_observations(tmp_path):
+    pytest.importorskip("matplotlib")
+    sys.path.insert(0, str(ROOT / "benchmark"))
+    from plot_paper_figure import draw
+    draw(STORED, tmp_path / "figure3_speed.pdf")
+    new = (tmp_path / "figure3_points.csv").read_bytes()
+    ref = (ROOT / "replication" / "figure3_points.csv").read_bytes().replace(b"\r\n", b"\n")
+    assert new == ref

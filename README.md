@@ -3,9 +3,11 @@
 [![PyPI](https://img.shields.io/pypi/v/fastmatchit)](https://pypi.org/project/fastmatchit/) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25266189.svg)](https://doi.org/10.5281/zenodo.25266189)
 
 A Python port of R's **MatchIt**, built to scale. It covers every matching method,
-every distance option, and all balance summaries, plots and matched-data helpers. It
-gives the same results as R MatchIt (checked against versions 4.7.2 and 4.8.2) and runs on
-millions of rows.
+every distance option, and all balance summaries, plots and matched-data helpers, and it
+runs on millions of rows. Against MatchIt 4.8.2, 181 of 250 validation configurations gave
+identical results; the others are documented case by case (ties broken differently, solutions
+of lower or equal total distance, shared errors and a few unresolved differences) in the
+validation ledger and the accompanying paper.
 
 ```python
 import fastmatchit as fm
@@ -30,13 +32,16 @@ relies on. Much of that work now happens in Python, on electronic health records
 and registries with millions of patients. Three gaps motivated fastmatchit:
 
 1. **Results that agree with R.** A matched sample should not depend on the language used to
-   build it. Existing Python libraries cover parts of MatchIt, but on the benchmark data four of
-   the five tested (cohortmatch, psmpy, pysmatch and causalml) returned different matched samples
-   than R for basic nearest neighbor matching with the same settings. fastmatchit follows
-   MatchIt's algorithms, defaults and tie rules, so the same call gives the same weights.
-2. **Scale.** At 1,000,000 units, none of those five libraries (including pymatchit-causal)
-   finished 1:1 nearest neighbor matching without replacement: each ran out of memory or hit the
-   time limit. fastmatchit took 1.9 seconds and returned R's weights. R MatchIt itself needs
+   build it. Existing Python libraries cover parts of MatchIt. On the benchmark data, for basic
+   nearest neighbor matching with the same settings, four of the six other packages tested
+   (cohortmatch, psmpy, pysmatch and causalml) returned different matched samples than R, while
+   pymatchit-causal and match-stream reproduced R's weights. fastmatchit follows MatchIt's
+   algorithms, defaults and tie rules, and covers optimal and full matching as well.
+2. **Scale.** In the first comparison (December 2026), none of the five other packages tested
+   then (pymatchit-causal, cohortmatch, psmpy, pysmatch and causalml) finished 1:1 nearest
+   neighbor matching without replacement at 1,000,000 units: each ran out of memory or hit the
+   time limit. fastmatchit took 1.9 seconds and returned R's weights. match-stream, added
+   later, was compared up to 100,000 units only. R MatchIt itself needs
    minutes to hours for several methods at that size, and its optimal and full matching ran out
    of memory at 100,000 units.
 3. **One workflow.** Moving data to R and back adds steps, copies of sensitive data and room for

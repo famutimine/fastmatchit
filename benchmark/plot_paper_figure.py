@@ -102,6 +102,24 @@ def draw(base, out_pdf, ncol=4, width=6.3, row_height=1.45):
                    frameon=False, fontsize=6.5)
         fig.tight_layout(rect=(0, 0, 1, 1 - 0.5 / fig.get_size_inches()[1]))
         out_pdf = pathlib.Path(out_pdf)
+        # the observations actually drawn, read back from the figure, for an automatic check
+        # of the plotted data (written beside the PDF as figure3_points.csv)
+        pts = []
+        for ax in axes.flat:
+            if not ax.get_visible():
+                continue
+            for i, ln in enumerate(ax.get_lines()):
+                for x, y in ln.get_xydata():
+                    pts.append(dict(panel=ax.get_title(loc="left"), line=i,
+                                    color=matplotlib.colors.to_hex(ln.get_color()),
+                                    style=ln.get_linestyle(), marker=str(ln.get_marker()),
+                                    units=int(x), seconds=float(y)))
+            for t in ax.texts:
+                pts.append(dict(panel=ax.get_title(loc="left"), line=-1, color="", style="note",
+                                marker="", units=0, seconds=float("nan"),
+                                note=t.get_text().replace("\n", "; ")))
+        pd.DataFrame(pts).to_csv(out_pdf.with_name("figure3_points.csv"), index=False,
+                                 lineterminator="\n", float_format="%.10g")
         fig.savefig(out_pdf)
         fig.savefig(out_pdf.with_suffix(".png"), dpi=200)
         plt.close(fig)

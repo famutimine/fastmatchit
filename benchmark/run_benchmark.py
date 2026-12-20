@@ -88,6 +88,7 @@ def run(cmd, timeout, progress=None):
     if progress is not None and pathlib.Path(progress).exists():
         pathlib.Path(progress).unlink()
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
+    run.last_returncode = None
     try:
         out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -104,6 +105,7 @@ def run(cmd, timeout, progress=None):
             except Exception:
                 ran = None
         return "timeout", stop - t0, "", err or "", ran
+    run.last_returncode = p.returncode
     if p.returncode != 0:
         lines = (err or out or "").strip().splitlines()
         msg = lines[-1] if lines else f"exit code {p.returncode}"

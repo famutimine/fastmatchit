@@ -4,14 +4,14 @@ Inference in Python".
   Part 1  Section 4 (Illustration): the code of the paper on the LaLonde data, with its
           printed output and Figures 1 and 2.
   Part 2  Agreement with R MatchIt: the case ledger over 250 configurations on 5 datasets,
-          from the stored R reference results (Section 5, Table 2), and the test suite that
+          from the stored R reference results (Section 5, Table 3), and the test suite that
           enforces it. With --run-r the R references are rebuilt first.
   Part 3  Solver, tie, thread, GLM and effect-estimation tests (Sections 3 and 5) and the
-          coverage study of Table 4 (2,000 outcome vectors per design with --quick).
-  Part 4  Speed against R MatchIt on simulated data, 1,000 to 100,000 units (Table 5 and
+          coverage study of Table 5 (2,000 outcome vectors per design with --quick).
+  Part 4  Speed against R MatchIt on simulated data, 1,000 to 100,000 units (Table 6 and
           Figure 3 up to 100,000 units). Needs R with MatchIt and optmatch; without R only
           fastmatchit is timed.
-  Part 5  fastmatchit alone at the largest size of Table 5 (1,000,000 units).
+  Part 5  fastmatchit alone at the largest size of Table 6 (1,000,000 units).
 
 Usage (from the repository root):
     pip install -r replication/requirements-replication.txt
@@ -187,12 +187,18 @@ def check_speed(df, sizes, methods, has_r):
                 continue
             st = str(r.get(f"{pre}_status", ""))
             if st == "ok":
-                # R's process clock has a resolution of 0.01 s, so a very short R call can
-                # record 0; a missing, infinite or negative time is a failure
+                # a missing, infinite, negative or (Python) zero time is a failure. R's process
+                # clock has a resolution of 0.01 s, so a very short R call can record 0: such a
+                # time is censored, reported here and excluded from speed ratios
                 vals = [r.get(f"{pre}_first_seconds"), r.get(f"{pre}_steady_seconds")]
-                if not all(pd.notna(v) and np.isfinite(float(v)) and float(v) >= 0 for v in vals):
+                fin = all(pd.notna(v) and np.isfinite(float(v)) for v in vals)
+                if not fin or any(float(v) < 0 for v in vals) or \
+                        (side == "Python" and any(float(v) == 0 for v in vals)):
                     out.append(f"{side} n={int(r['n'])} {r['method']}: status ok but "
-                               f"nonfinite or negative time {vals}")
+                               f"invalid time {vals}")
+                elif any(float(v) == 0 for v in vals):
+                    log(f"  censored: R n={int(r['n'])} {r['method']}: time 0 (below the "
+                        "clock resolution; excluded from ratios)")
                 continue
             # documented outcome: MatchIt's optimal and full matching allocate a dense distance
             # matrix and run out of memory at 100,000 units on a 16 GB computer (Section 6)
@@ -204,38 +210,81 @@ def check_speed(df, sizes, methods, has_r):
     return out
 
 
-STOCHASTIC_CASES = 99            # 3 datasets x (30 genetic seeds + 3 cardinality tolerances)
-STOCHASTIC_EXPECTED_ERRORS = {("nuclearplants", "cardinality", 0.01)}   # no nonempty design
+STOCHASTIC_DATASETS = ("lalonde", "lalonde_dw", "nuclearplants")
+STOCHASTIC_SEEDS = tuple(float(i) for i in range(1, 31))
+STOCHASTIC_TOLS = (0.1, 0.05, 0.01)
+STOCHASTIC_KEYS = {(d, "genetic", s) for d in STOCHASTIC_DATASETS for s in STOCHASTIC_SEEDS} | \
+    {(d, "cardinality", t) for d in STOCHASTIC_DATASETS for t in STOCHASTIC_TOLS}
+STOCHASTIC_CASES = len(STOCHASTIC_KEYS)          # 3 datasets x (30 seeds + 3 tolerances) = 99
+STOCHASTIC_METRICS = ["seconds", "matched_treated", "matched_control", "ess_control",
+                      "max_abs_smd", "mean_abs_smd", "max_ecdf"]
+# the one case with no nonempty design, and the failure each program must report for it.
+# Python reports the infeasibility proven by HiGHS; MatchIt stops with an internal R error,
+# which is recorded as the documented outcome but is not itself evidence of infeasibility.
+STOCHASTIC_EXPECTED_ERRORS = {
+    ("nuclearplants", "cardinality", 0.01): {
+        "python": r"no units were matched; the balance constraints cannot be met",
+        "r": r"missing value where TRUE/FALSE needed"}}
+# solver status recorded for each method and program
+STOCHASTIC_STATUS = {("genetic", "python"): {""}, ("genetic", "r"): {""},
+                     ("cardinality", "python"): {"optimal"},
+                     ("cardinality", "r"): {"not reported by MatchIt"}}
 
 
 def check_stochastic(df, side):
-    """Exactly the 99 documented cases once each, finite results for every case except the
-    documented empty cardinality design, whose row must carry an error status."""
+    """The exact set of 99 documented cases once each, every reported metric finite, the
+    permitted solver status for each method, a positive time (R: a time of zero is censored
+    at the 0.01 s clock resolution and reported, not failed) and, for the designated empty
+    cardinality design, the documented failure of each program."""
+    import re
     out = []
-    keys = [(d, m, round(float(s), 6)) for d, m, s in zip(df["dataset"], df["method"], df["setting"])]
-    if len(df) != STOCHASTIC_CASES or len(set(keys)) != STOCHASTIC_CASES:
-        out.append(f"{side}: {len(df)} rows, {len(set(keys))} distinct cases "
-                   f"(expected {STOCHASTIC_CASES})")
-    cols = ["seconds", "matched_treated", "matched_control", "max_abs_smd", "mean_abs_smd"]
+    side = side.lower()
+    keys = [(str(d), str(m), round(float(s), 6)) for d, m, s in
+            zip(df["dataset"], df["method"], df["setting"])]
+    dup = sorted({k for k in keys if keys.count(k) > 1})
+    if dup:
+        out.append(f"{side}: repeated cases {dup[:5]}")
+    if set(keys) - STOCHASTIC_KEYS:
+        out.append(f"{side}: unexpected cases {sorted(set(keys) - STOCHASTIC_KEYS)[:5]}")
+    if STOCHASTIC_KEYS - set(keys):
+        out.append(f"{side}: missing cases {sorted(STOCHASTIC_KEYS - set(keys))[:5]}")
+    if len(df) != STOCHASTIC_CASES:
+        out.append(f"{side}: {len(df)} rows (expected {STOCHASTIC_CASES})")
+    for col in STOCHASTIC_METRICS:
+        if col not in df.columns:
+            out.append(f"{side}: column {col} missing")
     for k, (_, r) in zip(keys, df.iterrows()):
         st = str(r.get("status", "")) if pd.notna(r.get("status")) else ""
         if k in STOCHASTIC_EXPECTED_ERRORS:
-            if not st.startswith("error"):
-                out.append(f"{side} {k}: expected the documented error, got {st or 'a result'}")
+            pat = STOCHASTIC_EXPECTED_ERRORS[k][side]
+            if not (st.startswith("error") and re.search(pat, st)):
+                out.append(f"{side} {k}: expected the documented error ({pat}), got "
+                           f"{st or 'a result'}")
             continue
         if st.startswith("error"):
             out.append(f"{side} {k}: {st}")
             continue
-        vals = [r.get(c) for c in cols]
-        if not all(pd.notna(v) and np.isfinite(float(v)) for v in vals):
-            out.append(f"{side} {k}: nonfinite result {vals}")
+        allowed = STOCHASTIC_STATUS.get((k[1], side), {""})
+        if st not in allowed:
+            out.append(f"{side} {k}: status '{st}' not among {sorted(allowed)}")
+        vals = {c: r.get(c) for c in STOCHASTIC_METRICS}
+        bad = [c for c, v in vals.items()
+               if v is None or pd.isna(v) or not np.isfinite(float(v))]
+        if bad:
+            out.append(f"{side} {k}: missing or nonfinite {bad}")
+            continue
+        t = float(vals["seconds"])
+        if t < 0 or (t == 0 and side == "python"):
+            out.append(f"{side} {k}: invalid time {t}")
+        elif t == 0:
+            log(f"  censored: {side} {k} time 0 (below the clock resolution)")
     return out
 
 
 # --------------------------------------------------------------------------- part 2
 
 def part2(run_r):
-    log("Part 2: agreement with R MatchIt (Section 5, Table 2)")
+    log("Part 2: agreement with R MatchIt (Section 5, Table 3)")
     if run_r:
         rs = find_rscript()
         if not rs:
@@ -245,23 +294,23 @@ def part2(run_r):
             return
         run("part 2", [sys.executable, ROOT / "tests" / "validation" / "make_reference.py", rs],
             "part2_make_reference_log.txt")
-    r = run("part 2", [sys.executable, ROOT / "tests" / "validation" / "ledger.py", OUT / "table2"],
+    r = run("part 2", [sys.executable, ROOT / "tests" / "validation" / "ledger.py", OUT / "table3"],
             "part2_ledger_log.txt")
     if r.returncode == 0:
-        led = pd.read_csv(OUT / "table2" / "validation_ledger.csv")
-        print(pd.read_csv(OUT / "table2" / "validation_summary.csv").to_string(index=False))
+        led = pd.read_csv(OUT / "table3" / "validation_ledger.csv")
+        print(pd.read_csv(OUT / "table3" / "validation_summary.csv").to_string(index=False))
         bad = led[led.category.isin(["higher total distance", "error mismatch"])]
         if len(bad):
             fail("part 2", f"{len(bad)} cases worse than R or with mismatched errors")
     run("part 2", [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                    ROOT / "tests" / "test_validation.py"], "part2_pytest_log.txt")
-    log("Part 2b: genetic and cardinality matching over seeds and tolerances (Table 3)")
-    cmd = [sys.executable, ROOT / "tests" / "validation" / "stochastic.py", OUT / "table3"]
+    log("Part 2b: genetic and cardinality matching over seeds and tolerances (Table 4)")
+    cmd = [sys.executable, ROOT / "tests" / "validation" / "stochastic.py", OUT / "table4"]
     if run_r:
         cmd.append(find_rscript())
     run("part 2", cmd, "part2_stochastic_log.txt")
     for side in (("python", "r") if run_r else ("python",)):
-        f = OUT / "table3" / f"stochastic_{side}.csv"
+        f = OUT / "table4" / f"stochastic_{side}.csv"
         if not f.exists():
             fail("part 2", f"{f.name} was not written")
             continue
@@ -278,9 +327,9 @@ def part3(reps=10000):
              "test_replication.py", "test_tables.py"]
     run("part 3", [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                    *[ROOT / "tests" / t for t in tests]], "part3_pytest_log.txt")
-    log(f"Part 3b: coverage of effect intervals on fixed matched designs (Table 4), {reps} draws")
+    log(f"Part 3b: coverage of effect intervals on fixed matched designs (Table 5), {reps} draws")
     run("part 3", [sys.executable, ROOT / "benchmark" / "inference" / "effect_coverage.py",
-                   OUT / "table4", "--reps", reps], "part3_coverage_log.txt")
+                   OUT / "table5", "--reps", reps], "part3_coverage_log.txt")
 
 
 # --------------------------------------------------------------------------- part 4
@@ -291,7 +340,7 @@ def part4(sizes, timeout, repeats):
     rs = find_rscript()
     if rs and not r_preflight(rs, "part 4"):
         rs = None
-    res = OUT / "table5"
+    res = OUT / "table6"
     cmd = [sys.executable, bench / "run_benchmark.py", "--sizes", *sizes, "--threads", "1",
            "--repeats", repeats, "--timeout", timeout, "--results", res]
     cmd += ["--rscript", rs] if rs else ["--skip-r"]
@@ -328,18 +377,23 @@ def part5(n):
             out.unlink()
             log(f"  {key:24s} first {rows[-1]['first_seconds']:8.2f} s, "
                 f"steady {rows[-1]['steady_seconds']:8.2f} s")
-    pd.DataFrame(rows).to_csv(OUT / f"table5_fastmatchit_n{n}.csv", index=False)
+    pd.DataFrame(rows).to_csv(OUT / f"table6_fastmatchit_n{n}.csv", index=False)
 
 
 # --------------------------------------------------------------------------- stored results
 
 def tables_only():
-    """Tables 2 to 8, the numbers quoted in the text and Figure 3 from the stored results in
+    """Tables 3 to 9, the numbers quoted in the text and Figure 3 from the stored results in
     benchmark/results_paper (LaTeX fragments in output/tables, data files beside them)."""
     log("Tables, quoted numbers and Figure 3 from stored results")
     sys.path.insert(0, str(ROOT / "benchmark"))
     from plot_paper_figure import draw
     draw(STORED, OUT / "figure3_speed.pdf")
+    # the plotted observations of Figure 3 must equal the committed record
+    pts = ROOT / "replication" / "figure3_points.csv"
+    g = OUT / "figure3_points.csv"
+    if not g.exists() or g.read_bytes() != pts.read_bytes().replace(b"\r\n", b"\n"):
+        fail("figure", "plotted observations of Figure 3 differ from replication/figure3_points.csv")
     run("tables", [sys.executable, ROOT / "replication" / "make_tables.py", OUT / "tables",
                    "--stored", STORED], "tables_log.txt")
     # the regenerated files must equal the copies the manuscript includes
@@ -348,21 +402,21 @@ def tables_only():
         g = OUT / "tables" / f.name
         if not g.exists() or g.read_bytes() != f.read_bytes().replace(b"\r\n", b"\n"):
             fail("tables", f"{f.name} differs from the committed copy in replication/tables")
-    for name, sub in [("table2_ledger_windows", "validation/windows/validation_ledger.csv"),
-                      ("table2_summary_windows", "validation/windows/validation_summary.csv"),
-                      ("table2_ledger_linux", "validation/linux/validation_ledger.csv"),
-                      ("table2_summary_linux", "validation/linux/validation_summary.csv"),
-                      ("table3_stochastic_python", "stochastic/stochastic_python.csv"),
-                      ("table3_stochastic_r", "stochastic/stochastic_r.csv"),
-                      ("table4_coverage", "inference/coverage.csv"),
-                      ("table5_one_thread", "main_1thread/results.csv"),
-                      ("table5_all_threads", "main_mt/results.csv"),
-                      ("table5_cold_start", "cold_start/cold_start.csv"),
-                      ("table6_22M", "big/results_big.csv"),
-                      ("table6_22M_effect_rerun", "big/results_effect.csv"),
-                      ("table7_regimes", "regimes/regimes.csv"),
-                      ("table8_pylibs", "pylibs/results.csv"),
-                      ("table8_pylibs_per_process", "pylibs/per_process.csv")]:
+    for name, sub in [("table3_ledger_windows", "validation/windows/validation_ledger.csv"),
+                      ("table3_summary_windows", "validation/windows/validation_summary.csv"),
+                      ("table3_ledger_linux", "validation/linux/validation_ledger.csv"),
+                      ("table3_summary_linux", "validation/linux/validation_summary.csv"),
+                      ("table4_stochastic_python", "stochastic/stochastic_python.csv"),
+                      ("table4_stochastic_r", "stochastic/stochastic_r.csv"),
+                      ("table5_coverage", "inference/coverage.csv"),
+                      ("table6_one_thread", "main_1thread/results.csv"),
+                      ("table6_all_threads", "main_mt/results.csv"),
+                      ("table6_cold_start", "cold_start/cold_start.csv"),
+                      ("table7_22M", "big/results_big.csv"),
+                      ("table7_22M_effect_rerun", "big/results_effect.csv"),
+                      ("table8_regimes", "regimes/regimes.csv"),
+                      ("table9_pylibs", "pylibs/results.csv"),
+                      ("table9_pylibs_per_process", "pylibs/per_process.csv")]:
         f = STORED / sub
         if f.exists():
             shutil.copy(f, OUT / f"{name}.csv")

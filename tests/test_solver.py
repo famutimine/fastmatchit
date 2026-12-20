@@ -230,7 +230,11 @@ def test_solver_info_fields():
               "duality_gap", "tolerance", "tie_break"):
         assert k in info
     assert info["min_reduced_cost"] >= -info["tolerance"]
-    assert abs(info["duality_gap"]) <= 1e-9 * max(1.0, info["objective"])
+    # the public gap is the returned cost minus the reported bound (within the allowance);
+    # the residual of the intermediate assignment is reported separately
+    assert info["duality_gap"] == info["objective"] - info["lower_bound"]
+    assert -1e-12 <= info["duality_gap"] <= info["n_rows"] * info["tolerance"] + 1e-9
+    assert abs(info["assignment_residual"]) <= 1e-9 * max(1.0, info["objective"])
 
 
 def test_uncertified_subproblem_warns(monkeypatch):

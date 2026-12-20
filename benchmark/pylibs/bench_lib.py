@@ -243,6 +243,10 @@ def main():
     t0 = time.perf_counter()
     res = go()
     first = time.perf_counter() - t0
+    # checksum of the weights returned by every timed call (computed outside the timing), so
+    # that stability across calls is checked for each call, not only the last
+    w = to_w(res)
+    sums = [_sha(w)]
     times = []
     spent = first
     for _ in range(steady):
@@ -252,10 +256,11 @@ def main():
         res = go()
         times.append(time.perf_counter() - t0)
         spent += times[-1]
-    w = to_w(res)
+        w = to_w(res)
+        sums.append(_sha(w))
     rec = {"status": "ok", "first_seconds": first,
            "steady_seconds": float(np.median(times)) if times else None, "steady_all": times,
-           "weights": w.tolist()}
+           "weights_sha256_calls": sums, "weights": w.tolist()}
     sub = {"fastmatchit": fastmatchit_subclass, "pymatchit-causal": pymatchit_subclass}.get(lib)
     if sub is not None:
         s_ = sub(res)
@@ -265,6 +270,12 @@ def main():
 
 
 STEADY_BUDGET = 60.0
+
+
+def _sha(w):
+    """SHA-256 of a weight vector, as serialized in the result file."""
+    import hashlib
+    return hashlib.sha256(json.dumps(np.asarray(w, float).tolist()).encode()).hexdigest()
 
 
 if __name__ == "__main__":

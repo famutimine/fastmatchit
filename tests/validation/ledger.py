@@ -246,7 +246,11 @@ def _first_divergence(ds, cfg, d, m, ref, py_pairs, r_pairs):
             rt = _r_ties().get(f"{ds}/{cfg['name']}")
             if rt and rt["unit"] == i and rt["py_control"] == ca and rt["r_control"] == cb:
                 ra, rb = rt["d_py_control"], rt["d_r_control"]
-                out.update(r_d_py=ra, r_d_r=rb, r_check="R covariate transformation")
+                if "d_py_control_hex" in rt:      # exact doubles computed in R
+                    ra = float.fromhex(rt["d_py_control_hex"])
+                    rb = float.fromhex(rt["d_r_control_hex"])
+                out.update(r_d_py=ra, r_d_r=rb, r_check="R covariate transformation",
+                           r_d_difference=float(rt["difference"]) if "difference" in rt else rb - ra)
                 tie_r = abs(ra - rb) <= TIE_TOL * max(abs(ra), abs(rb), 1e-300)
             else:
                 out["r_check"] = "R distances not available"

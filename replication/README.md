@@ -7,12 +7,12 @@ For the paper "fastmatchit: Fast and Scalable Matching for Causal Inference in P
 
 | Path | What it is |
 |---|---|
-| `replication/replication.py` | Reproduces Section 4, Tables 2 to 4, the solver and effect checks, and Table 5 and Figure 3 up to 100,000 units; `--tables-only` rebuilds all tables, the numbers quoted in the text and Figure 3 from the stored results |
+| `replication/replication.py` | Reproduces Section 4, Tables 3 to 5, the solver and effect checks, and Table 6 and Figure 3 up to 100,000 units; `--tables-only` rebuilds all tables, the numbers quoted in the text and Figure 3 from the stored results |
 | `replication/requirements-replication.txt` | The pinned reference environment (Python 3.12.9 on Windows; the Linux runs used Python 3.13.18 with the same packages). This is the file to install; the `uv pip freeze` lists in `benchmark/results_paper/environments` and `acceptance` are provenance and contain local file references |
 | `replication/tables/` | The generated tables, macros and data files included by the manuscript; `--tables-only` and `tests/test_tables.py` regenerate them and require identical files |
 | `tests/` | The test suite, with the stored R reference results (`tests/fixtures/`) and the scripts that build them (`tests/validation/make_reference.py`, `tests/effect_reference.R`) |
-| `tests/validation/ledger.py` | The case ledger of the comparison with R (Table 2) |
-| `tests/validation/stochastic.py` | Genetic and cardinality matching over seeds and tolerances (Table 3) |
+| `tests/validation/ledger.py` | The case ledger of the comparison with R (Table 3) |
+| `tests/validation/stochastic.py` | Genetic and cardinality matching over seeds and tolerances (Table 4) |
 | `benchmark/` | The full benchmark: scripts, instructions (`REPRODUCE.md`) and Windows launchers |
 | `benchmark/results_paper/` | Every result reported in the paper, with raw statuses, data checksums and the environment of each run |
 | `docs/` | Usage guide, reference manual (`API.md`) and provenance of translated code and data (`PROVENANCE.md`) |
@@ -26,7 +26,7 @@ From the folder that contains these files:
     .venv/bin/python replication/replication.py --quick
 
 This runs Section 4 (exactly reproduced), the 250 comparisons with the stored R results
-(Table 2), the solver, tie, thread, GLM and effect tests, and the speed comparison at 1,000 and
+(Table 3), the solver, tie, thread, GLM and effect tests, and the speed comparison at 1,000 and
 10,000 units (with R if `Rscript` is found, otherwise fastmatchit only), and writes everything
 to `replication/output/`. The script stops with a nonzero exit code and a list of failures if
 any check fails; there are no expected failures.
@@ -51,7 +51,7 @@ The R effect references (Section 5.2) are rebuilt with
     python tests/effect_export.py out/effect_inputs
     Rscript tests/effect_reference.R out/effect_inputs tests/fixtures/effect_reference.json
 
-and genetic and cardinality matching (Table 3) with
+and genetic and cardinality matching (Table 4) with
 `python tests/validation/stochastic.py out/stochastic path/to/Rscript`.
 
 ## Outputs
@@ -60,35 +60,35 @@ and genetic and cardinality matching (Table 3) with
 |---|---|
 | Section 4 (code output) | `section4_output.txt` |
 | Figures 1 and 2 | `figure1_love_plot.pdf`, `figure2_density.pdf` |
-| Table 2 | `table2/validation_summary.csv`, case ledger `table2/validation_ledger.csv` |
-| Table 3 | `table3/stochastic_python.csv` (and `stochastic_r.csv` with `--run-r`) |
-| Table 4 (coverage) | `table4/coverage.csv` |
+| Table 3 | `table3/validation_summary.csv`, case ledger `table3/validation_ledger.csv` |
+| Table 4 | `table4/stochastic_python.csv` (and `stochastic_r.csv` with `--run-r`) |
+| Table 5 (coverage) | `table5/coverage.csv` |
 | Solver, tie, thread, GLM and effect checks | `part3_pytest_log.txt` |
-| Table 5 and Figure 3, up to 100,000 units | `table5/results.md`, `table5/results.csv` |
-| fastmatchit at the largest size | `table5_fastmatchit_n1000000.csv` (`n100000` with `--quick`) |
-| All tables from stored results (`--tables-only`) | LaTeX tables and `numbers.tex` in `tables/`, data files `table2_*.csv` to `table8_pylibs.csv`, `figure3_speed.pdf` |
+| Table 6 and Figure 3, up to 100,000 units | `table6/results.md`, `table6/results.csv` |
+| fastmatchit at the largest size | `table6_fastmatchit_n1000000.csv` (`n100000` with `--quick`) |
+| All tables from stored results (`--tables-only`) | LaTeX tables and `numbers.tex` in `tables/`, data files `table3_*.csv` to `table9_pylibs.csv`, `figure3_speed.pdf` |
 
 Times depend on the computer.
 
 ## The full benchmark
 
-Table 5 at 500,000 and 1,000,000 units, the R runs with a three-hour limit, the start-up cost,
-Table 6 (22 million units), Table 7 (data regimes) and Table 8 (other Python packages) take
+Table 6 at 500,000 and 1,000,000 units, the R runs with a three-hour limit, the start-up cost,
+Table 7 (22 million units), Table 8 (data regimes) and Table 9 (other Python packages) take
 several hours, mostly waiting for R. `benchmark/REPRODUCE.md` gives the commands. The results
 reported in the paper are in `benchmark/results_paper/`:
 
 | Paper | Folder |
 |---|---|
-| Table 5, Figure 3 (one thread) | `main_1thread/` |
-| Table 5 (all logical CPUs) | `main_mt/` |
+| Table 6, Figure 3 (one thread) | `main_1thread/` |
+| Table 6 (all logical CPUs) | `main_mt/` |
 | R Mahalanobis runs with a three-hour limit | `r_rerun/` |
 | Start-up cost | `cold_start/` |
-| Table 6 (22 million units; `results_effect.csv`: rerun of `estimate_effect` with CR2) | `big/` |
-| Table 7 (data regimes) | `regimes/` |
-| Table 8 (other Python packages) | `pylibs/` |
-| Table 2 (Windows and Linux ledgers) | `validation/` |
-| Table 3 | `stochastic/` |
-| Table 4 (coverage of effect intervals) | `inference/` |
+| Table 7 (22 million units; `results_effect.csv`: rerun of `estimate_effect` with CR2) | `big/` |
+| Table 8 (data regimes) | `regimes/` |
+| Table 9 (other Python packages) | `pylibs/` |
+| Table 3 (Windows and Linux ledgers) | `validation/` |
+| Table 4 | `stochastic/` |
+| Table 5 (coverage of effect intervals) | `inference/` |
 | Effect references | `effect/` |
 
 What is preserved differs by study:

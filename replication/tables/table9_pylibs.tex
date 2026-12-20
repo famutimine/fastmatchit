@@ -18,7 +18,7 @@ $n$ & Package & First (s) & Steady (s) & Treated & Controls & Largest & Weights 
 100{,}000 & \pkg{fastmatchit} & 0.42 & 0.14 & 27{,}779 & 27{,}779 & 0.067 & identical \\
 100{,}000 & \pkg{pymatchit-causal} & 169 &  & 27{,}779 & 27{,}779 & 0.067 & identical \\
 100{,}000 & \pkg{cohortmatch} & \multicolumn{6}{l}{declined by the package (memory limit)} \\
-100{,}000 & \pkg{psmpy} & \multicolumn{6}{l}{out of memory} \\
+100{,}000 & \pkg{psmpy} & \multicolumn{6}{l}{out of memory (failed allocation)} \\
 100{,}000 & \pkg{pysmatch} & 195 &  & 27{,}779 & 27{,}779 & 0.071 & differ \\
 100{,}000 & \pkg{causalml} & 52 & 52 & 27{,}779 & 27{,}779 & 0.067 & differ \\
 100{,}000 & \pkg{match-stream} & 2.3 & 0.38 & 27{,}779 & 27{,}779 & 0.067 & identical \\
@@ -27,9 +27,12 @@ $n$ & Package & First (s) & Steady (s) & Treated & Controls & Largest & Weights 
 \caption{\label{tab:pylibs} 1:1 nearest neighbor matching without replacement on a logistic
 propensity score, using the settings in Appendix~\ref{app:pylibs}, with the same protocol
 for every package: three fresh processes per cell, the first call and up to two later calls
-timed in each, medians over processes. Versions: \pkg{fastmatchit}~0.1.6, \pkg{pymatchit-causal}~0.6.1, \pkg{cohortmatch}~0.1.0, \pkg{psmpy}~0.3.16, \pkg{pysmatch}~2.3.0, \pkg{causalml}~0.18.0, \pkg{match-stream}~0.1.0. ``Same up to scale'': the same matched
+timed in each, medians over processes. Versions: \pkg{fastmatchit}~0.1.6, \pkg{pymatchit-causal}~0.6.1, \pkg{cohortmatch}~0.1.0, \pkg{psmpy}~0.3.16, \pkg{pysmatch}~2.3.0, \pkg{causalml}~0.18.0, \pkg{match-stream}~0.1.0. ``Identical'': largest absolute
+weight difference from \pkg{MatchIt} below $10^{-8}$. ``Same up to scale'': the same matched
 units with weights proportional within groups. ``Largest $|$SMD$|$'': largest absolute
-standardized mean difference over the covariates. Matched counts, balance and weights are those
+standardized mean difference over the covariates and factor levels, each divided by its sample
+standard deviation among the treated, binary indicators included (the balance tables of
+\pkg{MatchIt} use the Bernoulli variance for binary variables, so values can differ slightly). Matched counts, balance and weights are those
 of the last process; in every cell shown, all three processes returned the same weights. At
 100{,}000 units \pkg{cohortmatch} declined the dense computation by design (its estimate,
 16~GB, exceeds its configured limit of 4~GB), whereas \pkg{psmpy} failed to allocate a 14.9~GiB
