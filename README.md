@@ -130,8 +130,9 @@ To repeat all checks against the saved R reference results (no R needed), clone 
 ## Speed
 
 Measured on a desktop PC (AMD Ryzen 5 5600G, 6 cores and 12 threads, 16 GiB RAM, Windows 11)
-with Python 3.12.9 and R 4.6.1 (MatchIt 4.8.2, optmatch 0.10.8), fastmatchit 0.1.6 (0.1.7 does not
-change the timed matching code). Both programs were timed in fresh processes, one thread each
+with Python 3.12.9 and R 4.6.1 (MatchIt 4.8.2, optmatch 0.10.8), fastmatchit 0.1.6 (the optimal and full matching
+cells, whose code changed in 0.1.7, were repeated with 0.1.8: same matched counts, first calls
+0.93 to 1.04 times these at 100,000 units and above). Both programs were timed in fresh processes, one thread each
 (R uses CRAN's reference BLAS); times are the first call of `matchit()` in a new process, after
 import, including propensity score estimation. fastmatchit times are medians of three processes;
 R times above 100,000 units come from one process. The paper's Table 6 and

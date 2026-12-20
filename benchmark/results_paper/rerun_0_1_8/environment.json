@@ -1,0 +1,36 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "processor": "AMD Ryzen 5 5600G with Radeon Graphics",
+  "cpu_count": 12,
+  "python": "3.12.9",
+  "date": "2026-12-20 13:37",
+  "threads_requested": 1,
+  "protocol": "3 fresh processes per cell and package (R: 1 above n = 100,000); per process one first call and 2 steady-state calls (R above that size: first call only); calls under 0.1 s batched; randomized method order and package order",
+  "python_thread_pools": [
+    {
+      "user_api": "blas",
+      "internal_api": "openblas",
+      "num_threads": 12,
+      "prefix": "libscipy_openblas",
+      "filepath": "C:\\Users\\famut\\Desktop\\fastmatchit\\venv018_src\\Lib\\site-packages\\numpy.libs\\libscipy_openblas64_-ed4f167a5330424524f45258e7ca2c8d.dll",
+      "version": "0.3.34.106.0",
+      "threading_layer": "pthreads",
+      "architecture": "Haswell"
+    }
+  ],
+  "numba_threading_layer_config": "default",
+  "numba_num_threads": 12,
+  "ram_gb": 17.0,
+  "physical_cores": 6,
+  "fastmatchit": "0.1.8",
+  "numba": "0.68.1",
+  "numpy": "2.5.3",
+  "scipy": "1.18.1",
+  "data_sha256": {
+    "sim_1000.csv": "b48389e3fb714799c16fbda14d2115b8201f6764c136409be4bc765165991ed6",
+    "sim_10000.csv": "9b1d17080dbf94e25ad418297d71b24ad85dcdde5ef1b739718eb327fb2d4497",
+    "sim_100000.csv": "3ff13f19371a5877cb3c257e77edd5c51028c7485269107773adc3404018cc2b",
+    "sim_500000.csv": "b60919a61e626b4bc09c0c1234ef162333a8d82fc03cc32bc1e8caaeb8487c4c",
+    "sim_1000000.csv": "f1e461c73776481aa9621ba4f83551a8dbaf3f94bc7b47113eb2b29f1245f1fb"
+  }
+}

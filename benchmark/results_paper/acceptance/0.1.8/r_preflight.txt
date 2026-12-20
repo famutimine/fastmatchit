@@ -1,0 +1,21 @@
+R 4.6.1 
+MatchIt          4.8.2      
+optmatch         0.10.8     
+quickmatch       0.2.3      
+scclust          0.2.5      
+Matching         4.10-15    
+rgenoud          5.9-0.11   
+highs            1.15.1-2   
+sandwich         3.1-3      
+marginaleffects  1.0.0      
+Rscript.exe : Registered S3 method overwritten by 'clubSandwich':
+At C:\Users\famut\Desktop\fastmatchit\run_revision7.ps1:42 char:25
++ Step "01_r_preflight" { & $r "$rev\benchmark\check_r_packages.R" }
++                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Registered S3 m...'clubSandwich'::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  method    from    
+  bread.mlm sandwich
+clubSandwich     0.7.1      
+jsonlite         2.0.0      

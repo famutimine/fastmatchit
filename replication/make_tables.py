@@ -100,6 +100,13 @@ def table3_validation(stored, N):
     N["NUnresolved"] = tot["unresolved"]
     N["NIdenticalLinux"] = int((lin.category == "identical").sum())
     N["NPairDistCases"] = len(pairdist)
+    # exact R differences between the two candidate distances at the first divergent decision
+    # of the tie cases (computed in R before serialization, tests/validation/r_ties.R)
+    ties = led[led.category == "tie at first divergence"]
+    if "div_r_d_difference" in ties:
+        dd = ties.div_r_d_difference.abs()
+        N["TieDiffMin"] = sci(dd.min(), 2)
+        N["TieDiffMax"] = sci(dd.max(), 2)
     low = led[led.category == "lower total distance"]
     N["LowerMedianRatio"] = f"{low.total_ratio.median():.3f}"
     N["LowerMinRatio"] = f"{low.total_ratio.min():.4f}"
@@ -260,6 +267,16 @@ def table6_speed(stored, N):
     N["MahalAllCPURatio"] = f"{mhm.py_cpu_ratio:.1f}"
     bk = mt[(mt.n == n) & (mt.method == "nearest_mahal_exact_blk")].iloc[0]
     N["MahalBlkAllCPU"] = sec(bk.py_first_seconds)
+    rr = stored / "rerun_0_1_8" / "results.csv"
+    if rr.exists():
+        # optimal and full matching cells repeated with 0.1.8 (Python only)
+        new = pd.read_csv(rr).merge(one, on=["n", "method"], suffixes=("", "_old"))
+        N["RerunCells"] = len(new)
+        N["RerunSameMatched"] = int((new.py_matched == new.py_matched_old).sum())
+        big = new[new.n >= 100000]
+        q = big.py_first_seconds / big.py_first_seconds_old
+        N["RerunRatioMin"] = f"{q.min():.2f}"
+        N["RerunRatioMax"] = f"{q.max():.2f}"
     N["MaxCPURatio"] = f"{one.py_cpu_ratio.max():.2f}"
     rmax = one.loc[one.r_cpu_ratio.idxmax()]
     N["MaxCPURatioR"] = f"{rmax.r_cpu_ratio:.2f}"
