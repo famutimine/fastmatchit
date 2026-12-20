@@ -32,7 +32,8 @@
   records with serialized errors or wrong case counts, and on missing R packages (preflight
   `benchmark/check_r_packages.R`); `benchmark/install_r_packages.R` installs every R package used;
   the generated tables are committed in `replication/tables/` and a test regenerates and compares
-  them; the competitor launcher records per-process designs (`per_process.csv`).
+  them; the competitor launcher records per-process designs (`per_process.csv`), and
+  match-stream is added to the comparison with other Python packages.
 * **Metadata:** the citation file and README badge use the concept DOI (the 0.1.3 DOI was left
   over); the Zenodo metadata records GPL-3.0-only for the combined work with the component terms.
 
