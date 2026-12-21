@@ -258,6 +258,28 @@ def table6_speed(stored, N):
     ok = one[(one.n == n) & (one.r_status == "ok") & (one.method != "summary")]
     N["SpeedMin"] = ratio(ok.speedup_first.min())
     N["SpeedMax"] = ratio(ok.speedup_first.max())
+    N["SpeedFactor"] = ratio(ok.set_index("method").loc["nearest_exact", "speedup_first"])
+    # steady state at 1,000 and 10,000 units for the methods without a solver
+    sm_ = one[one.n.isin([1000, 10000]) & (one.method.str.startswith("nearest")
+                                            | one.method.isin(["quick", "subclass", "cem"]))]
+    N["SteadySmallMin"] = f"{sm_.speedup_steady.min():.1f}"
+    N["SteadySmallMax"] = f"{sm_.speedup_steady.max():.1f}"
+    # first call after installation, when the compiled kernels are built and cached
+    cs = pd.read_csv(stored / "cold_start" / "cold_start.csv")
+    cs = cs[(cs["mode"] == "empty cache") & ~cs.method.isin(["quick", "subclass", "cem"])]
+    N["ColdKernelMin"] = f"{cs.first_call_seconds.min():.1f}"
+    N["ColdKernelMax"] = f"{cs.first_call_seconds.max():.1f}"
+    modest = ok[ok.method.isin(["nearest_replace", "nearest_caliper", "quick", "subclass", "cem"])]
+    N["SpeedModestMax"] = f"{modest.speedup_first.max():.1f}"
+    # optimal and full matching at 10,000 units, where R finished
+    t = one[one.n == 10000].set_index("method")
+    N["TenKOptPy"] = f"{t.loc['optimal', 'py_first_seconds']:.2f}"
+    N["TenKOptSteady"] = f"{t.loc['optimal', 'py_steady_seconds']:.3f}"
+    N["TenKFullPy"] = f"{t.loc['full', 'py_first_seconds']:.2f}"
+    N["TenKFullSteady"] = f"{t.loc['full', 'py_steady_seconds']:.3f}"
+    rs = t.loc[["optimal_exact_blk", "full_exact_blk", "full_caliper"], "py_first_seconds"]
+    N["TenKRestrMin"] = f"{rs.min():.2f}"
+    N["TenKRestrMax"] = f"{rs.max():.2f}"
     sm = one[(one.n == n) & (one.method == "summary")].iloc[0]
     N["SpeedSummary"] = f"{sm.speedup_first:.2f}"
     mh = one[(one.n == n) & (one.method == "nearest_mahal")].iloc[0]
@@ -267,6 +289,23 @@ def table6_speed(stored, N):
     N["MahalAllCPURatio"] = f"{mhm.py_cpu_ratio:.1f}"
     bk = mt[(mt.n == n) & (mt.method == "nearest_mahal_exact_blk")].iloc[0]
     N["MahalBlkAllCPU"] = sec(bk.py_first_seconds)
+    N["MahalBlkOneThread"] = sec(one[(one.n == n) & (one.method == "nearest_mahal_exact_blk")]
+                                 .iloc[0].py_first_seconds)
+    # change of the first call with all logical CPUs relative to one thread, at the largest size
+    f1 = one[one.n == n].set_index("method").py_first_seconds
+    fm_ = mt[mt.n == n].set_index("method").py_first_seconds
+    chg = (fm_ / f1 - 1).dropna() * 100
+    N["MTReplaceFaster"] = f"{-chg['nearest_replace']:.1f}"
+    rest = chg.drop(["nearest_mahal", "nearest_mahal_exact_blk", "nearest_replace"]).abs()
+    N["MTOtherMax"] = f"{rest.max():.1f}"
+    phrase = {"nearest": "nearest-neighbor matching", "nearest_caliper": "caliper matching",
+              "nearest_ratio2": "2:1 matching", "nearest_exact": "matching within factor levels",
+              "optimal": "optimal pair matching", "optimal_exact_blk": "blocked optimal matching",
+              "full": "full matching", "full_exact_blk": "blocked full matching",
+              "full_caliper": "full matching with a caliper", "quick": "generalized full matching",
+              "subclass": "subclassification", "cem": "coarsened exact matching",
+              "summary": "the balance summary"}
+    N["MTOtherMaxMethod"] = phrase[rest.idxmax()]
     N["MaxCPURatio"] = f"{one.py_cpu_ratio.max():.2f}"
     pmax = one.loc[one.py_cpu_ratio.idxmax()]
     N["MaxCPURatioPySeconds"] = f"{pmax.py_first_seconds:.3f}"
@@ -308,7 +347,8 @@ def table6_speed(stored, N):
     # interval: the nine pairings of three processes per program are dependent)
     long_ = sp[sp.python_first_median >= 0.1]
     spread = np.maximum(long_.ratio_max / long_.ratio_median, long_.ratio_median / long_.ratio_min)
-    N["SpeedSpread"] = f"{spread.max():.2f}"
+    # rounded up, so that the quoted value is an upper bound
+    N["SpeedSpread"] = f"{np.ceil(spread.max() * 100 - 1e-9) / 100:.2f}"
     N["SpeedSpreadCells"] = len(long_)
     # first calls at 1,000 units, where the comparison depends on the method
     s1 = one[one.n == 1000].set_index("method")
@@ -345,7 +385,7 @@ rounded to integers from 10 seconds, one decimal from 1 to 10 and two decimals b
 $^a$The \pkg{{MatchIt}} process was stopped at its three-hour limit (``limit'') before the call
 finished; the call duration is not known more precisely. Speedups: first-call ratios.
 $^b$\pkg{{MatchIt}} ran out of memory (``memory'') at 100{{,}}000 units, where it allocates the
-dense $n_1 \times n_0$ distance matrix (14.9~GB) even with exact matching on 200 blocks, so larger
+dense $n_1 \times n_0$ distance matrix (14.9~GiB) even with exact matching on 200 blocks, so larger
 sizes were not attempted (``--'').
 $^c$A single \pkg{{MatchIt}} process from an earlier session on the same data, computer and
 package versions (run of 16 December 2026), reused rather than rerun.
@@ -392,6 +432,9 @@ def table7_big(stored, N):
     N["BigEffectVcov"] = str(ee.get("effect_vcov", "cluster"))
     N["BigEffectSeconds"] = f"{ee.extra_seconds:.0f}"
     N["BigFullSeconds"] = f"{d[d.method == 'full'].match_seconds.iloc[0]:.0f}"
+    ps = d[~d.method.isin(["exact", "cem", "full", "summary", "estimate_effect"])].match_seconds
+    N["BigScoreMin"] = f"{ps.min():.0f}"
+    N["BigScoreMax"] = f"{ps.max():.0f}"
     N["BigSummarySeconds"] = f"{d[d.method == 'summary'].extra_seconds.iloc[0]:.0f}"
     body = "\n".join(rows)
     return rf"""\begin{{table}}[t!]
@@ -444,7 +487,10 @@ def table8_regimes(stored, N):
     N["BaseFull"] = sec(big.loc["baseline_seed1", "full"])
     N["MahalTwenty"] = sec(small.loc["mahal_20_covariates", "nearest_mahal"])
     N["MahalBase"] = sec(small.loc["baseline_seed1", "nearest_mahal"])
-    slow = small.loc[["scarce_controls", "treated_50pct", "poor_overlap"], "nearest_mahal"]
+    N["CEMTwenty"] = sec(big.loc["mahal_20_covariates", "cem"])
+    N["CEMBase"] = sec(big.loc["baseline_seed1", "cem"])
+    slow = small.loc[["scarce_controls", "treated_50pct", "poor_overlap", "tied_scores"], "nearest_mahal"]
+    N["MahalFewTreated"] = sec(small.loc["treated_10pct", "nearest_mahal"])
     N["MahalSlowMin"] = sec(slow.min())
     N["MahalSlowMax"] = sec(slow.max())
     body = "\n".join(rows)
@@ -520,7 +566,7 @@ def table9_pylibs(stored, N):
         rows.append("\\addlinespace")
     rows = rows[:-1]
     pp = stored / "pylibs" / "per_process.csv"
-    pp = stored / "pylibs" / "per_process.csv"
+    N["NoExitRecords"] = int((pd.read_csv(pp, dtype=str, keep_default_na=False).exit_code == "").sum())
     vers = ", ".join(f"\\pkg{{{k}}}~{env[k]}" for k, _ in LIBS
                      if env.get(k) and "not installed" not in str(env[k]))
     N["PylibsVersions"] = vers

@@ -1,7 +1,7 @@
 # Replication materials
 
 For the paper "fastmatchit: Fast and Scalable Matching for Causal Inference in Python"
-(fastmatchit 0.1.8).
+(fastmatchit 0.1.9).
 
 ## Contents
 
@@ -22,7 +22,7 @@ For the paper "fastmatchit: Fast and Scalable Matching for Causal Inference in P
 From the folder that contains these files:
 
     python -m venv .venv
-    .venv/bin/pip install -r replication/requirements-replication.txt     # Windows: .venv\Scripts\pip
+    .venv/bin/pip install . -r replication/requirements-replication.txt     # Windows: .venv\Scripts\pip
     .venv/bin/python replication/replication.py --quick
 
 This runs Section 4 (exactly reproduced), the 250 comparisons with the stored R results
@@ -83,7 +83,7 @@ reported in the paper are in `benchmark/results_paper/`:
 | Table 6 (all logical CPUs) | `main_mt/` |
 | R Mahalanobis runs with a three-hour limit | `r_rerun/` |
 | Start-up cost | `cold_start/` |
-| Table 7 (22 million units; `results_effect.csv`: rerun of `estimate_effect` with CR2) | `big/` |
+| Table 7 (22 million units; the `estimate_effect` row uses CR2) | `big/` |
 | Table 8 (data regimes) | `regimes/` |
 | Table 9 (other Python packages) | `pylibs/` |
 | Table 3 (Windows and Linux ledgers) | `validation/` |
@@ -97,11 +97,10 @@ What is preserved differs by study:
 |---|---|
 | `validation/`, `stochastic/` | Case ledgers and every per-run record, with environments |
 | `main_1thread/`, `main_mt/`, `r_rerun/` | Every process's first and steady times and statuses, environments; error output of failed workers |
-| `pylibs/` | Results, one record per attempt (`per_process.csv`: status, exit code where recorded, error file, times, run metadata and SHA-256 of each process's weights, and of every timed call for the match-stream rerun), error output (`pylibs_stderr.tgz`, `match_stream_stderr_0.1.8.tgz`), environment with the list of runs; the earlier match-stream run in `superseded_match_stream_run/`; the raw weight files (95 MB) are not included |
-| `big/`, `regimes/`, `cold_start/` | One record per run with timing, memory and solver statuses; no separate environment file (same software as the speed runs of the same days). In `big/results_big.csv` the `estimate_effect` row with the HC1 default is marked superseded by `results_effect.csv` |
+| `pylibs/` | Results, one record per attempt (`per_process.csv`: status, exit code where recorded, error file, times, run metadata and SHA-256 of each process's weights, and of every timed call for the match-stream rerun), error output (`pylibs_stderr.tgz`, `match_stream_stderr_0.1.8.tgz`, `fastmatchit_stderr_0.1.9.tgz`), environment with the list of runs; the earlier match-stream run in `superseded_match_stream_run/`; the raw weight files (95 MB) are not included |
+| `big/`, `regimes/`, `cold_start/` | One record per run with timing, memory and solver statuses; no separate environment file (same software as the speed runs of the same days) |
 | `inference/` | Every scenario with design, noise model, seed, exact SD, mean and RMS SE, expected CR2 SE, unestimated share, df, coverage counts and Monte Carlo intervals |
-| `acceptance/0.1.7`, `acceptance/0.1.8` | For each version: the referee's acceptance script results from the source and wheel installations, the R preflight, the Windows test logs, the quick replication and tables-only logs and the environment freezes |
-| `rerun_0_1_8/` | Optimal and full matching cells of Table 6 repeated in Python with 0.1.8 (the code of these timed calls changed after 0.1.6) |
+| `acceptance/0.1.7`, `acceptance/0.1.8`, `acceptance/0.1.9` | For each version: the referee's acceptance script results (for 0.1.9 also the fifth-round script and the 160 coefficient comparisons) from the source and wheel installations, the R preflight, the Windows test logs, the quick replication and tables-only logs and the environment freezes |
 | `certificates/` | The solver record of the constrained full matching example quoted in Section 3.4 |
 In `main_1thread/results.csv`, the column `r_source` marks the R cells reused from the earlier
 single-call run above 100,000 units. `python benchmark/plot_paper_figure.py` redraws Figure 3.

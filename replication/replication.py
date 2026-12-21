@@ -14,7 +14,7 @@ Inference in Python".
   Part 5  fastmatchit alone at the largest size of Table 6 (1,000,000 units).
 
 Usage (from the repository root):
-    pip install -r replication/requirements-replication.txt
+    pip install . -r replication/requirements-replication.txt
     python replication/replication.py                 # all parts (about 1.5 hours with R)
     python replication/replication.py --quick         # smaller sizes, about 30 minutes with R
     python replication/replication.py --tables-only   # tables, quoted numbers and Figure 3
@@ -324,7 +324,7 @@ def part3(reps=10000):
     log("Part 3: solver, tie, thread, GLM, effect and replication-driver tests")
     tests = ["test_solver.py", "test_bounds.py", "test_ties.py", "test_threads.py", "test_glm.py",
              "test_effect.py", "test_parity.py", "test_formula_dot.py", "test_docs.py",
-             "test_replication.py", "test_tables.py"]
+             "test_replication.py", "test_tables.py", "test_revision5.py"]
     run("part 3", [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                    *[ROOT / "tests" / t for t in tests]], "part3_pytest_log.txt")
     log(f"Part 3b: coverage of effect intervals on fixed matched designs (Table 5), {reps} draws")
@@ -358,26 +358,67 @@ def part4(sizes, timeout, repeats):
 
 # --------------------------------------------------------------------------- part 5
 
+def validate_worker(o, n):
+    """Require two complete steady calls and a credible matched count."""
+    def valid(x, positive=True):
+        return (type(x) in (int, float) and np.isfinite(float(x))
+                and (x > 0 if positive else x >= 0))
+    if not isinstance(o, dict):
+        raise ValueError("expected a worker result object")
+    if not valid(o.get("first_seconds")) or not valid(o.get("first_cpu"), False):
+        raise ValueError("invalid first_seconds or first_cpu")
+    st = o.get("steady_seconds")
+    if not isinstance(st, list) or len(st) != 2 or not all(valid(x) for x in st):
+        raise ValueError("expected two positive finite steady_seconds")
+    matched = o.get("n_matched")
+    if type(matched) is not int or not 1 <= matched <= n:
+        raise ValueError("invalid n_matched")
+    ratio = o["first_cpu"] / o["first_seconds"]
+    median = float(np.median(st))
+    if not np.isfinite(ratio) or not valid(median):
+        raise ValueError("invalid timing summary")
+    return dict(first_seconds=o["first_seconds"], steady_seconds=median,
+                cpu_over_wall=ratio, matched=matched)
+
+
 def part5(n):
     log(f"Part 5: fastmatchit on {n:,} units")
     bench = ROOT / "benchmark"
-    run("part 5", [sys.executable, bench / "make_data.py", bench / "data_v2", n], "part5_data_log.txt")
+    result = OUT / f"table6_fastmatchit_n{n}.csv"
+    result.unlink(missing_ok=True)
+    data = run("part 5", [sys.executable, bench / "make_data.py", bench / "data_v2", n],
+               "part5_data_log.txt")
+    if data.returncode:
+        fail("part 5", f"n={n} data generation failed")
+        return
     spec = json.loads((bench / "methods.json").read_text())
+    expected = set(("nearest nearest_caliper nearest_ratio2 nearest_replace nearest_exact "
+                    "nearest_mahal optimal full quick subclass cem summary optimal_exact_blk "
+                    "full_exact_blk full_caliper nearest_mahal_exact_blk").split())
+    if not isinstance(spec.get("methods"), dict) or set(spec["methods"]) != expected:
+        fail("part 5", f"n={n} invalid method grid, expected {sorted(expected)}")
+        return
     rows = []
     for key in spec["methods"]:
         out = OUT / f"part5_{key}_{n}.json"
+        out.unlink(missing_ok=True)
         r = run("part 5", [sys.executable, bench / "bench_py.py", bench / "data_v2" / f"sim_{n}.csv",
                            key, out, 2], f"part5_{key}_log.txt")
-        if r.returncode == 0:
-            o = json.loads(out.read_text())
-            rows.append(dict(method=key, first_seconds=o["first_seconds"],
-                             steady_seconds=float(np.median(o["steady_seconds"])),
-                             cpu_over_wall=o["first_cpu"] / o["first_seconds"],
-                             matched=o["n_matched"]))
-            out.unlink()
-            log(f"  {key:24s} first {rows[-1]['first_seconds']:8.2f} s, "
-                f"steady {rows[-1]['steady_seconds']:8.2f} s")
-    pd.DataFrame(rows).to_csv(OUT / f"table6_fastmatchit_n{n}.csv", index=False)
+        if r.returncode:
+            fail("part 5", f"n={n} {key} worker exited {r.returncode}")
+            continue
+        try:
+            rows.append(dict(method=key, **validate_worker(json.loads(out.read_text()), n)))
+        except (ValueError, TypeError, OSError, OverflowError) as exc:
+            fail("part 5", f"n={n} {key}: {exc}")
+            continue
+        out.unlink()
+        log(f"  {key:24s} first {rows[-1]['first_seconds']:8.2f} s, "
+            f"steady {rows[-1]['steady_seconds']:8.2f} s")
+    if not rows or len(rows) != len(spec["methods"]):
+        fail("part 5", f"n={n} incomplete timing grid")
+        return
+    pd.DataFrame(rows).to_csv(result, index=False)
 
 
 # --------------------------------------------------------------------------- stored results
@@ -413,7 +454,6 @@ def tables_only():
                       ("table6_all_threads", "main_mt/results.csv"),
                       ("table6_cold_start", "cold_start/cold_start.csv"),
                       ("table7_22M", "big/results_big.csv"),
-                      ("table7_22M_effect_rerun", "big/results_effect.csv"),
                       ("table8_regimes", "regimes/regimes.csv"),
                       ("table9_pylibs", "pylibs/results.csv"),
                       ("table9_pylibs_per_process", "pylibs/per_process.csv")]:

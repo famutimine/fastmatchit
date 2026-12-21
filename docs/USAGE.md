@@ -212,10 +212,15 @@ variance comes from them (beyond a numerical tolerance of 1e-8 of the total unde
 working model), `estimate_effect()` withholds the standard error and interval with an
 explanation. `result.diagnostics["cr2_lost_variance_share"]` gives that share under the
 working model; it is not a bound on the share under heteroskedasticity, which can be much
-larger. Satterthwaite df below 4 give a warning, and df outside the possible range [1, rank]
-withhold inference as a numerical failure. Covariates are centered at their weighted mean in
-the target group and scaled before the fit, so shifting or rescaling a covariate does not
-change the estimate, standard error, df or the estimability decision. With `vcov="cluster"`, estimates and
+larger. Satterthwaite df below 4 give a warning, and df outside the possible range [1, min(G, n - k)]
+withhold inference as a numerical failure (min(G, n - k) is an upper bound on the rank of the
+quadratic form, so this is a necessary check only). With CR2, a coefficient in
+`result.coefficients` has no standard error when its own variance is partly carried by
+directions the design cannot observe, and none of them has one when inference on the effect is
+withheld. Covariates are centered at their weighted mean in the target group and scaled before
+the fit, so shifting, rescaling or reversing the coding of a covariate does not change the
+estimate, standard error, df or the estimability decision, up to the numerical tolerances of
+the rank and support tests. With `vcov="cluster"`, estimates and
 standard errors are identical to R's `lm()` with `sandwich` standard errors followed by
 `marginaleffects::avg_comparisons()`. For R users, the equivalent R code is:
 
