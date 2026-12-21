@@ -9,22 +9,22 @@
  & first, & steady, & first, & first & up \\
 Method & 1 thread & 1 thread & all CPUs & & \\
 \midrule
-Nearest neighbor & 2.4 & 2.2 & 2.2 & 42$^c$ & 18 \\
+Nearest neighbor & 2.1 & 2.0 & 2.1 & 42$^c$ & 20 \\
 Nearest neighbor, caliper 0.1 & 2.1 & 1.9 & 2.1 & 8.7$^c$ & 4.1 \\
-Nearest neighbor, 2:1 & 2.4 & 2.2 & 2.4 & 675$^c$ & 283 \\
-Nearest neighbor, with replacement & 2.1 & 1.9 & 1.8 & 3.8$^c$ & 1.8 \\
+Nearest neighbor, 2:1 & 2.4 & 2.2 & 2.4 & 675$^c$ & 281 \\
+Nearest neighbor, with replacement & 1.9 & 1.7 & 1.8 & 3.8$^c$ & 2.0 \\
 Nearest neighbor within factor levels & 2.2 & 2.0 & 2.2 & 205$^c$ & 93 \\
-Nearest neighbor, Mahalanobis & 157 & 155 & 55 & limit$^a$ &  \\
-\quad within 200 blocks & 11 & 12 & 5.5 & 51$^d$ & 4.5 \\
-Optimal pair & 3.0 & 2.7 & 3.0 & --$^b$ &  \\
-\quad within 200 blocks & 3.1 & 2.8 & 3.1 & --$^b$ &  \\
-Full & 8.5 & 8.2 & 8.0 & --$^b$ &  \\
-\quad within 200 blocks & 3.9 & 3.7 & 3.8 & --$^b$ &  \\
-\quad caliper 0.05 & 8.5 & 8.0 & 8.1 & --$^b$ &  \\
-Generalized full (quick) & 2.2 & 2.0 & 2.4 & 9.7$^c$ & 4.4 \\
-Subclassification & 1.5 & 1.5 & 1.5 & 4.2$^c$ & 2.8 \\
-Coarsened exact & 0.53 & 0.54 & 0.49 & 1.3$^c$ & 2.5 \\
-\fct{summary} after nearest neighbor & 5.1 & 5.1 & 5.2 & 6.5$^c$ & 1.3 \\
+Nearest neighbor, Mahalanobis & 157 & 156 & 56 & limit$^a$ &  \\
+\quad within 200 blocks & 11 & 11 & 4.9 & 51$^d$ & 4.5 \\
+Optimal pair & 2.9 & 2.7 & 2.9 & --$^b$ &  \\
+\quad within 200 blocks & 3.0 & 2.8 & 3.0 & --$^b$ &  \\
+Full & 7.9 & 7.5 & 7.9 & --$^b$ &  \\
+\quad within 200 blocks & 3.6 & 3.4 & 3.6 & --$^b$ &  \\
+\quad caliper 0.05 & 8.1 & 7.7 & 8.1 & --$^b$ &  \\
+Generalized full (quick) & 2.1 & 2.0 & 2.1 & 9.7$^c$ & 4.5 \\
+Subclassification & 1.6 & 1.6 & 1.6 & 4.2$^c$ & 2.6 \\
+Coarsened exact & 0.48 & 0.50 & 0.48 & 1.3$^c$ & 2.8 \\
+\fct{summary} after nearest neighbor & 5.0 & 5.0 & 5.0 & 6.5$^c$ & 1.3 \\
 \bottomrule
 \end{tabular}
 \caption{\label{tab:speed} Time in seconds at 1{,}000{,}000 units (280{,}132 treated):

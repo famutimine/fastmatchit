@@ -1,2 +1,0 @@
-method,status,match_seconds,extra_seconds,n_matched,n_matched_treated,peak_memory_gb,process_wall_seconds,data_sha256,match_incremental_gb,extra_incremental_gb,solver_status,effect,effect_se,effect_vcov,effect_df
-estimate_effect,ok,85.33019520004746,78.25503780000145,4000000,2000000,7.56,181.7,666aaa24575991e6f3403e6892b04222c6e68f896e00d3d94cdd6b61444f9f54,2.26,3.61,,1.999597347400008,0.0009997182476874393,CR2,1999964.934301835

@@ -1,7 +1,7 @@
 {
  "python": "3.12.9",
  "platform": "Windows-11-10.0.26300-SP0",
- "fastmatchit": "0.1.6",
+ "fastmatchit": "0.1.8",
  "pymatchit-causal": "0.6.1",
  "cohortmatch": "0.1.0",
  "psmpy": "0.3.16",
@@ -54,6 +54,22 @@
    "platform": "Windows-11-10.0.26300-SP0",
    "versions": {
     "match-stream": "0.1.0"
+   }
+  },
+  {
+   "date": "2026-12-20 22:51",
+   "libraries": [
+    "fastmatchit"
+   ],
+   "sizes": [
+    1000,
+    10000,
+    100000
+   ],
+   "python": "3.12.9",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "versions": {
+    "fastmatchit": "0.1.8"
    }
   }
  ]

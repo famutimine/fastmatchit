@@ -267,17 +267,11 @@ def table6_speed(stored, N):
     N["MahalAllCPURatio"] = f"{mhm.py_cpu_ratio:.1f}"
     bk = mt[(mt.n == n) & (mt.method == "nearest_mahal_exact_blk")].iloc[0]
     N["MahalBlkAllCPU"] = sec(bk.py_first_seconds)
-    rr = stored / "rerun_0_1_8" / "results.csv"
-    if rr.exists():
-        # optimal and full matching cells repeated with 0.1.8 (Python only)
-        new = pd.read_csv(rr).merge(one, on=["n", "method"], suffixes=("", "_old"))
-        N["RerunCells"] = len(new)
-        N["RerunSameMatched"] = int((new.py_matched == new.py_matched_old).sum())
-        big = new[new.n >= 100000]
-        q = big.py_first_seconds / big.py_first_seconds_old
-        N["RerunRatioMin"] = f"{q.min():.2f}"
-        N["RerunRatioMax"] = f"{q.max():.2f}"
     N["MaxCPURatio"] = f"{one.py_cpu_ratio.max():.2f}"
+    pmax = one.loc[one.py_cpu_ratio.idxmax()]
+    N["MaxCPURatioPySeconds"] = f"{pmax.py_first_seconds:.3f}"
+    N["MaxCPURatioPyN"] = num(int(pmax.n))
+    N["MaxCPURatioLong"] = f"{one[one.py_first_seconds >= 0.5].py_cpu_ratio.max():.2f}"
     rmax = one.loc[one.r_cpu_ratio.idxmax()]
     N["MaxCPURatioR"] = f"{rmax.r_cpu_ratio:.2f}"
     N["MaxCPURatioRSeconds"] = f"{rmax.r_first_seconds:.2f}"
@@ -373,10 +367,6 @@ BIG = {"nearest": "Nearest neighbor, 1:1", "nearest_caliper": "Nearest, caliper 
 
 def table7_big(stored, N):
     d = pd.read_csv(stored / "big" / "results_big.csv")
-    eff = stored / "big" / "results_effect.csv"
-    if eff.exists():                      # rerun of estimate_effect with the current default
-        e = pd.read_csv(eff)
-        d = pd.concat([d[d.method != "estimate_effect"], e], ignore_index=True)
     order = list(BIG)
     d["o"] = d.method.map({k: i for i, k in enumerate(order)})
     d = d.sort_values("o")
@@ -400,6 +390,9 @@ def table7_big(stored, N):
     N["BigEffect"] = f"{ee.effect:.4f}"
     N["BigEffectSE"] = f"{ee.effect_se:.4f}"
     N["BigEffectVcov"] = str(ee.get("effect_vcov", "cluster"))
+    N["BigEffectSeconds"] = f"{ee.extra_seconds:.0f}"
+    N["BigFullSeconds"] = f"{d[d.method == 'full'].match_seconds.iloc[0]:.0f}"
+    N["BigSummarySeconds"] = f"{d[d.method == 'summary'].extra_seconds.iloc[0]:.0f}"
     body = "\n".join(rows)
     return rf"""\begin{{table}}[t!]
 \centering
@@ -414,8 +407,8 @@ Configuration & Time (s) & Matched units & \multicolumn{{2}}{{c}}{{Resident memo
 \end{{tabular}}
 \caption{{\label{{tab:big}} \pkg{{fastmatchit}} on 22{{,}}000{{,}}000 units (2{{,}}000{{,}}000 treated)
 with 20 covariates, one run per configuration. Times for \fct{{summary}} and
-\fct{{estimate\_effect}} exclude the preceding \fct{{matchit}} call; the \fct{{estimate\_effect}} row
-comes from a rerun with the default CR2 standard error. Memory is the resident set
+\fct{{estimate\_effect}} exclude the preceding \fct{{matchit}} call; \fct{{estimate\_effect}} used its
+default CR2 standard error. Memory is the resident set
 size sampled every 50 milliseconds, so short peaks between samples can be missed; it is a
 measurement, not a guaranteed upper bound.}}
 \end{{table}}
@@ -450,6 +443,10 @@ def table8_regimes(stored, N):
     N["BaseNearest"] = sec(big.loc["baseline_seed1", "nearest"])
     N["BaseFull"] = sec(big.loc["baseline_seed1", "full"])
     N["MahalTwenty"] = sec(small.loc["mahal_20_covariates", "nearest_mahal"])
+    N["MahalBase"] = sec(small.loc["baseline_seed1", "nearest_mahal"])
+    slow = small.loc[["scarce_controls", "treated_50pct", "poor_overlap"], "nearest_mahal"]
+    N["MahalSlowMin"] = sec(slow.min())
+    N["MahalSlowMax"] = sec(slow.max())
     body = "\n".join(rows)
     return rf"""\begin{{table}}[t!]
 \centering

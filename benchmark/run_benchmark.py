@@ -306,7 +306,11 @@ def main():
                 pr = prev_rows.get((n, key), {}) if reuse_here else {}
                 rec["r_status"] = pr.get("r_status", "skipped") if reuse_here else "skipped"
                 if reuse_here:
-                    rec["r_source"] = f"reused: {env.get('r_results_from', 'earlier run')}"
+                    prev_src = pr.get("r_source")
+                    if isinstance(prev_src, str) and prev_src and prev_src != "this run":
+                        rec["r_source"] = prev_src
+                    else:
+                        rec["r_source"] = f"reused: {prev_env.get('date', env.get('r_results_from', 'earlier run'))}"
                     for c in ("r_first_seconds", "r_steady_seconds", "r_first_all", "r_steady_all",
                               "r_cpu_ratio", "r_process_seconds", "r_matched", "r_censored_call_seconds"):
                         if c in pr and pd.notna(pr[c]):

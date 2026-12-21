@@ -40,7 +40,7 @@ and registries with millions of patients. Three gaps motivated fastmatchit:
 2. **Scale.** In the first comparison (December 2026), none of the five other packages tested
    then (pymatchit-causal, cohortmatch, psmpy, pysmatch and causalml) finished 1:1 nearest
    neighbor matching without replacement at 1,000,000 units: each ran out of memory or hit the
-   time limit. fastmatchit took 1.9 seconds and returned R's weights. match-stream, added
+   time limit. fastmatchit took about 2 seconds and returned R's weights. match-stream, added
    later, was compared up to 100,000 units only. R MatchIt itself needs
    minutes to hours for several methods at that size, and its optimal and full matching ran out
    of memory at 100,000 units.
@@ -130,9 +130,7 @@ To repeat all checks against the saved R reference results (no R needed), clone 
 ## Speed
 
 Measured on a desktop PC (AMD Ryzen 5 5600G, 6 cores and 12 threads, 16 GiB RAM, Windows 11)
-with Python 3.12.9 and R 4.6.1 (MatchIt 4.8.2, optmatch 0.10.8), fastmatchit 0.1.6 (the optimal and full matching
-cells, whose code changed in 0.1.7, were repeated with 0.1.8: same matched counts, first calls
-0.93 to 1.04 times these at 100,000 units and above). Both programs were timed in fresh processes, one thread each
+with Python 3.12.9 and R 4.6.1 (MatchIt 4.8.2, optmatch 0.10.8), fastmatchit 0.1.8. Both programs were timed in fresh processes, one thread each
 (R uses CRAN's reference BLAS); times are the first call of `matchit()` in a new process, after
 import, including propensity score estimation. fastmatchit times are medians of three processes;
 R times above 100,000 units come from one process. The paper's Table 6 and
@@ -143,19 +141,19 @@ threads.
 
 | Method | fastmatchit | R MatchIt | Speedup | Agreement |
 |---|---|---|---|---|
-| nearest | 2.4 s | 42 s | 18x | identical weights |
+| nearest | 2.1 s | 42 s | 20x | identical weights |
 | nearest, caliper 0.1 | 2.1 s | 8.7 s | 4.1x | identical weights |
-| nearest, 2:1 | 2.4 s | 675 s | 283x | identical weights |
-| nearest, with replacement | 2.1 s | 3.8 s | 1.8x | identical weights |
+| nearest, 2:1 | 2.4 s | 675 s | 281x | identical weights |
+| nearest, with replacement | 1.9 s | 3.8 s | 2.0x | identical weights |
 | nearest, exact on a factor | 2.2 s | 205 s | 93x | identical weights |
 | nearest, Mahalanobis | 157 s | not finished within 3 hours |  |  |
 | nearest, Mahalanobis within 200 blocks | 11 s | 51 s | 4.5x | identical weights |
-| optimal pair | 3.0 s | out of memory at 100,000 |  |  |
-| full | 8.5 s | out of memory at 100,000 |  |  |
-| quick | 2.2 s | 9.7 s | 4.4x | identical weights |
-| subclass | 1.5 s | 4.2 s | 2.8x | identical weights |
-| cem | 0.5 s | 1.3 s | 2.5x | identical weights |
-| `summary()` | 5.1 s | 6.5 s | 1.3x | identical weights |
+| optimal pair | 2.9 s | out of memory at 100,000 |  |  |
+| full | 7.9 s | out of memory at 100,000 |  |  |
+| quick | 2.1 s | 9.7 s | 4.5x | identical weights |
+| subclass | 1.6 s | 4.2 s | 2.6x | identical weights |
+| cem | 0.5 s | 1.3 s | 2.8x | identical weights |
+| `summary()` | 5.0 s | 6.5 s | 1.3x | identical weights |
 
 Where R finished, the weights were identical. At 1,000 units the comparison depends on the
 method: R's first call is faster for nearest neighbor matching (about 0.11 s against 0.27 s, most
