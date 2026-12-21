@@ -1,5 +1,5 @@
-# Compare Python matching libraries (fastmatchit, pymatchit-causal, psmpy, pysmatch, causalml)
-# on the benchmark data, in a separate environment (.venv-pylibs). Results:
+# Compare Python matching libraries (fastmatchit, pymatchit-causal, cohortmatch, psmpy, pysmatch, causalml,
+# match-stream) on the benchmark data, in a separate environment (.venv-pylibs). Results:
 # benchmark\pylibs\results_pylibs\
 $ErrorActionPreference = "Continue"
 Set-Location (Resolve-Path (Join-Path $PSScriptRoot "..\.."))   # repository root
@@ -12,3 +12,4 @@ cmd /c "uv pip install --python $py -e . -r benchmark\pylibs\requirements-pylibs
 & $py benchmark\pylibs\fix_pysmatch_windows.py
 cmd /c "uv pip freeze --python $py > benchmark\pylibs\python_packages_pylibs.txt 2>&1"
 & $py benchmark\pylibs\run_pylibs.py --r-raw benchmark\results\raw
+exit $LASTEXITCODE

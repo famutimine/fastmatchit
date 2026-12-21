@@ -15,6 +15,7 @@ import pytest
 import scipy.stats as st
 
 import fastmatchit as fm
+import fastmatchit._effect as effect_mod
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from effect_cases import CASES, matched  # noqa: E402
@@ -299,3 +300,85 @@ def test_exported_statistic_names_its_reference_law():
     e2 = fm.matchit("treat ~ age + educ", data=L).estimate_effect("re78", vcov="HC1")
     f2 = e2.to_frame()
     assert f2["distribution"].iloc[0] == "normal" and np.isnan(f2["df"].iloc[0])
+
+
+# ---------------------------------------------------------------- affine recoding (round 4)
+
+def _affine_run(t, x):
+    d = pd.DataFrame(dict(t=t, x=x, y=np.random.default_rng(15).normal(size=len(t))))
+    return fm.matchit("t ~ x", data=d, distance=np.zeros(len(t))).estimate_effect("y")
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_affine_recoding_does_not_change_estimability_or_inference(blocked, monkeypatch):
+    """A covariate shifted by a constant (either sign) and rescaled gives the same effect,
+    standard error and df, on both computational paths; an alias stays refused."""
+    if blocked:
+        monkeypatch.setattr(effect_mod, "_LARGE", 10)
+    t = np.tile([1, 1, 0, 0], 20)
+    ref = None
+    for a in (0, 250000, -250000, 500000, 2000000, -2000000):
+        for scale in (1.0, 1e-4, 1e5):
+            with pytest.raises(ValueError, match="not estimable"):
+                _affine_run(t, scale * (a + np.tile([0., 1., 0., 0.], 20)))
+            e = _affine_run(t, scale * (a + np.tile([0., 1., 0., 1.], 20)))
+            v = np.array([e.estimate, e.std_error, e.df])
+            assert np.all(np.isfinite(v)) and not e.notes
+            if ref is None:
+                ref = v
+                assert v == pytest.approx([-0.3752990492, 0.2088804152, 38], rel=1e-6)
+            assert v == pytest.approx(ref, rel=1e-6, abs=1e-9)
+
+
+@pytest.mark.parametrize("nt,nc", [(1, 20), (20, 1)])
+def test_cr2_withholds_inference_for_either_singleton_orientation(nt, nc):
+    """A single treated (or control) unit at x = 1 is fitted exactly. Its variance is not
+    identified, so default inference is withheld however small the working-model share
+    (0.86% for the rare treated cell)."""
+    t = np.repeat([1, 0], 40)
+    x = np.r_[np.arange(40) < nt, np.arange(40) < nc].astype(float)
+    with pytest.warns(UserWarning, match="CR2 inference unavailable"):
+        e = _affine_run(t, x)
+    assert np.isfinite(e.estimate)
+    for v in (e.std_error, e.p_value, e.conf_low, e.conf_high):
+        assert not np.isfinite(v)
+    assert e.diagnostics["cr2_lost_variance_share"] > effect_mod.CR2_UNSUPPORTED_TOL
+    assert "identity" in e.diagnostics["working_model"]
+
+
+def test_cr2_df_within_one_and_rank():
+    L = fm.load_lalonde()
+    for method in ("full", "nearest", "optimal"):
+        e = fm.matchit("treat ~ age + educ + race + married + nodegree + re74 + re75",
+                       data=L, method=method).estimate_effect("re78")
+        assert 1 <= e.df <= min(sum(e.n_clusters.values()), e.df_resid)
+
+
+def test_working_model_share_understates_heteroskedastic_loss():
+    """Section 3.7: one treated unit at x = 1 among 40 pairs. The working-model share is 0.86%;
+    with a singleton standard deviation of 10 the expected CR2 variance misses 46% of the true
+    conditional variance, so the share is not a bound and inference is withheld."""
+    t = np.repeat([1, 0], 40)
+    x = np.r_[np.arange(40) < 1, np.arange(40) < 20].astype(float)
+    d = pd.DataFrame(dict(t=t, x=x, y=np.zeros(80)))
+    m = fm.matchit("t ~ x", data=d, distance=np.zeros(80))
+    md = m.match_data()
+    with pytest.warns(UserWarning, match="CR2 inference unavailable"):
+        e = m.estimate_effect("y")
+    assert e.diagnostics["cr2_lost_variance_share"] == pytest.approx(0.0086133, rel=1e-4)
+    a = md.t.to_numpy(float)
+    xc = md.x.to_numpy(float) - md.x[a == 1].mean()
+    X = np.c_[np.ones(80), a, xc, a * xc]
+    c = np.array([0, 1, 0, 0.0])
+    Mx = np.linalg.inv(X.T @ X)
+    h = X @ Mx @ c
+    codes = pd.factorize(md.subclass)[0]
+    _, _, _, p = effect_mod._cr2(X, np.ones(80), np.zeros(80), codes, codes.max() + 1, c,
+                                 return_p=True)
+    IH = np.eye(80) - X @ Mx @ X.T
+    sig = np.ones(80)
+    sig[np.nonzero((a == 1) & (md.x.to_numpy() == 1))[0][0]] = 10.0
+    S = IH @ np.diag(sig ** 2) @ IH.T
+    expected = sum(p[codes == g] @ S[np.ix_(codes == g, codes == g)] @ p[codes == g]
+                   for g in range(codes.max() + 1))
+    assert 1 - expected / (h ** 2 * sig ** 2).sum() == pytest.approx(0.4649, abs=5e-4)

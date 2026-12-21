@@ -1,1 +1,2 @@
 replication/tables/* text eol=lf
+replication/figure3_points.csv text eol=lf

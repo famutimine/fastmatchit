@@ -108,7 +108,21 @@ def test_duplicate_cell_is_a_failure(tmp_path, monkeypatch):
 
 def test_nonfinite_successful_time_is_a_failure(tmp_path, monkeypatch):
     f = _part4(tmp_path, monkeypatch, _rows(bad_time=(10000, "full", "r_first_seconds")))
-    assert any("nonfinite" in x and "full" in x for x in f)
+    assert any("invalid time" in x and "full" in x for x in f)
+
+
+def test_zero_python_time_is_a_failure_and_zero_r_time_is_censored(tmp_path, monkeypatch):
+    rows = _rows()
+    for r in rows:
+        if (r["n"], r["method"]) == (1000, "nearest"):
+            r["py_first_seconds"] = 0.0
+    f = _part4(tmp_path, monkeypatch, rows)
+    assert any("invalid time" in x and "nearest" in x and "Python" in x for x in f)
+    rows = _rows()
+    for r in rows:
+        if (r["n"], r["method"]) == (1000, "nearest"):
+            r["r_first_seconds"] = 0.0
+    assert not _part4(tmp_path, monkeypatch, rows)
 
 
 def test_missing_r_package_is_a_failure(tmp_path, monkeypatch):
@@ -121,15 +135,18 @@ def _stochastic_rows():
     for ds in ("lalonde", "lalonde_dw", "nuclearplants"):
         for seed in range(1, 31):
             rows.append(dict(dataset=ds, method="genetic", setting=float(seed), seconds=1.0,
-                             matched_treated=5, matched_control=5, max_abs_smd=0.1,
-                             mean_abs_smd=0.05, status=None))
+                             matched_treated=5, matched_control=5, ess_control=4.0,
+                             max_abs_smd=0.1, mean_abs_smd=0.05, max_ecdf=0.2, status=None))
         for tol in (0.1, 0.05, 0.01):
             err = ds == "nuclearplants" and tol == 0.01
             rows.append(dict(dataset=ds, method="cardinality", setting=tol,
                              seconds=None if err else 1.0, matched_treated=None if err else 5,
                              matched_control=None if err else 5,
+                             ess_control=None if err else 4.0,
                              max_abs_smd=None if err else 0.01, mean_abs_smd=None if err else 0.01,
-                             status="error: no units were matched" if err else "optimal"))
+                             max_ecdf=None if err else 0.1,
+                             status=("error: no units were matched; the balance constraints "
+                                     "cannot be met by any nonempty sample") if err else "optimal"))
     return pd.DataFrame(rows)
 
 
@@ -153,6 +170,34 @@ def test_stochastic_records_are_checked():
     bad.loc[i, ["status", "seconds", "matched_treated", "matched_control", "max_abs_smd",
                 "mean_abs_smd"]] = ["optimal", 1, 1, 1, 0.1, 0.1]
     assert any("documented error" in m for m in rep.check_stochastic(bad, "python"))
+
+
+def test_stochastic_mutations_fail_by_key():
+    """Mutations from the round-4 review: each must fail and name its case."""
+    rep = _load()
+    good = _stochastic_rows()
+    i0 = good.index[(good.dataset == "lalonde") & (good.setting == 3.0)][0]
+    nuc = good.index[(good.dataset == "nuclearplants") & (good.setting == 0.01)][0]
+    muts = {}
+    m = good.copy(); m.loc[i0, "dataset"] = "invented"; muts["wrong dataset"] = (m, "invented")
+    m = good.copy(); m.loc[i0, "max_ecdf"] = None; muts["missing eCDF"] = (m, "max_ecdf")
+    m = good.copy(); m.loc[i0, "ess_control"] = None; muts["missing ESS"] = (m, "ess_control")
+    m = good.copy(); m.loc[i0, "seconds"] = -1.0; muts["negative time"] = (m, "invalid time")
+    m = good.copy(); m.loc[i0, "seconds"] = 0.0; muts["zero Python time"] = (m, "invalid time")
+    m = good.copy(); m.loc[nuc, "status"] = "error: No module named 'scipy'"
+    muts["unrelated error"] = (m, "nuclearplants")
+    m = good.drop(columns="max_ecdf"); muts["metric column absent"] = (m, "max_ecdf")
+    m = good.copy(); m.loc[good.index[good.method == "cardinality"][0], "status"] = "time limit"
+    muts["wrong solver status"] = (m, "status")
+    for name, (frame, token) in muts.items():
+        msgs = rep.check_stochastic(frame, "python")
+        assert msgs and any(token in x for x in msgs), name
+    r = good.copy()
+    r.loc[good.method == "cardinality", "status"] = "not reported by MatchIt"
+    r.loc[nuc, "status"] = "error: missing value where TRUE/FALSE needed"
+    assert rep.check_stochastic(r, "r") == []
+    r.loc[i0, "seconds"] = 0.0          # R clock resolution: censored, not failed
+    assert rep.check_stochastic(r, "r") == []
 
 
 @pytest.mark.skipif(not (ROOT / "benchmark" / "results_paper").exists(),

@@ -16,9 +16,13 @@ for (k in seq_len(nrow(tr))) {
   X <- MatchIt:::transform_covariates(as.formula(paste("~", s$rhs)), d, method = s$metric,
                                       treat = d[[s$treat]])
   dis <- function(j) sqrt(sum((X[s$unit + 1, ] - X[j + 1, ])^2))
+  a <- dis(s$py_control); b <- dis(s$r_control)
+  # the JSON numbers carry 15 significant digits; the exact doubles are also stored in
+  # hexadecimal, and their difference is computed here before any serialization
   out[[s$key]] <- list(unit = s$unit, py_control = s$py_control, r_control = s$r_control,
-                       d_py_control = dis(s$py_control), d_r_control = dis(s$r_control),
-                       metric = s$metric)
+                       d_py_control = a, d_r_control = b,
+                       d_py_control_hex = sprintf("%a", a), d_r_control_hex = sprintf("%a", b),
+                       difference = sprintf("%.17g", b - a), metric = s$metric)
 }
 out[["_versions"]] <- list(R = R.version.string, MatchIt = as.character(packageVersion("MatchIt")))
 writeLines(toJSON(out, digits = NA, auto_unbox = TRUE), args[2])

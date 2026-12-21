@@ -103,8 +103,8 @@ This does two things in order:
 
 ## Step 3: other Python matching libraries
 
-Compares fastmatchit with pymatchit-causal, cohortmatch, psmpy, pysmatch and causalml on the same
-data, in a separate environment (`.venv-pylibs`). Windows (PowerShell):
+Compares fastmatchit with pymatchit-causal, cohortmatch, psmpy, pysmatch, causalml and match-stream
+on the same data, in a separate environment (`.venv-pylibs`). Windows (PowerShell):
 
     powershell -ExecutionPolicy Bypass -File benchmark\windows\run_pylibs.ps1
 
@@ -117,7 +117,11 @@ macOS or Linux:
 Every package runs under the same protocol: three fresh processes per cell, the first call and
 up to two later calls timed in each, a 600-second limit per process, sizes 1,000 to 100,000.
 `--r-raw` points to the R results of step 1 for the agreement column. The paper's run used
-`--r-raw` with the R results of its main run.
+`--r-raw` with the R results of its main run; match-stream was rerun with fresh R results for the
+same inputs (`Rscript benchmark/bench_r.R <csv> <method> <json> 0` per configuration). The
+launcher stops before timing if a requested package does not import or an input is missing,
+exits nonzero on an unexpected failure, and `--append --libs <package>` replaces only that
+package's cells in an existing results folder.
 
 pysmatch is installed with pip because its wheel contains a duplicated file that uv refuses.
 

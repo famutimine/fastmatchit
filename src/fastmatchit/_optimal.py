@@ -804,7 +804,7 @@ def full_match_unconstrained(o: Oracle, K0=None, max_iter=MAX_ROUNDS,
     record(problem=problem, status=status, algorithm="edge cover via sparse assignment",
            n_rows=nr, n_cols=nc, objective=obj, primary_objective=obj1, lower_bound=lower,
            rounds=rounds, graph_edges=len(er), cover_edges=len(E_r), min_reduced_cost=min_rc,
-           duality_gap=gap, tolerance=tol, tie_break=secondary, message=msg)
+           assignment_residual=gap, tolerance=tol, tie_break=secondary, message=msg)
     return _components(nr, nc, E_r, E_c)
 
 

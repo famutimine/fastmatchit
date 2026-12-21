@@ -92,7 +92,7 @@ def check_record(si, opt):
 
 def test_referee_dense_flow_bound():
     """Known optimum zero (feasible zero diagonal, nonnegative distances) with one distance
-    1e18 times the others: the bound must not exceed zero."""
+    1e9 times the smallest positive one: the bound must not exceed zero."""
     d = pd.DataFrame({"t": [1] * 4 + [0] * 4, "x": range(8)})
     C = 1e-9 * np.array([[0, 8, 7, 1e9], [8, 0, 4, 5], [5, 3, 0, 8], [1, 8, 7, 0]])
     m = fm.matchit("t ~ x", data=d, distance=C, method="full", min_controls=0.5, max_controls=2)
@@ -201,3 +201,63 @@ def test_slot_assignment_matches_lp(seed):
     opt = brute_slots(D, 2)
     assert si["status"] == "optimal (exact assignment)"
     assert si["objective"] == pytest.approx(opt, rel=1e-12, abs=1e-300)
+
+
+# ------------------------------------------------------------ public gap of the returned design
+
+def _cost_from_subclasses(m, x, nt):
+    g = m.subclass.cat.codes.to_numpy()
+    used = (g[:nt, None] == g[nt:]) & (g[:nt, None] >= 0)
+    return float(np.abs(x[:nt, None] - x[nt:])[used].sum())
+
+
+@pytest.mark.parametrize("s", [1e-10, 1e-13])
+def test_full_gap_is_final_cost_minus_reported_bound(s):
+    """Scores (0,0,s,1) versus (0,s,s,1): a zero-cost cover exists. The reported gap must be
+    the cost of the returned design minus the reported lower bound."""
+    x = np.array([0, 0, s, 1, 0, s, s, 1])
+    d = pd.DataFrame(dict(t=[1] * 4 + [0] * 4, x=x))
+    m = fm.matchit("t ~ x", data=d, distance=x, method="full")
+    info = m.solver_info[0]
+    val = _cost_from_subclasses(m, x, 4)
+    assert info["lower_bound"] <= 1e-15
+    assert abs(val - info["objective"]) <= 1e-15
+    assert abs(val - info["lower_bound"] - info["duality_gap"]) <= 1e-15
+    assert info["duality_gap"] >= val - 1e-15
+    assert "assignment_residual" in info
+
+
+@pytest.mark.parametrize("seed", range(10))
+@pytest.mark.parametrize("kw", [dict(method="full"),
+                                dict(method="full", min_controls=1, max_controls=3),
+                                dict(method="optimal"), dict(method="optimal", ratio=2)])
+def test_every_record_gap_matches_its_objective_and_bound(seed, kw):
+    rng = np.random.default_rng(seed)
+    nt, nc = 12, 30
+    x = np.r_[rng.normal(0.5, 1, nt), rng.normal(0, 1, nc)]
+    d = pd.DataFrame(dict(t=[1] * nt + [0] * nc, x=x))
+    m = fm.matchit("t ~ x", data=d, distance=x, **kw)
+    for info in m.solver_info:
+        if info.get("lower_bound") is None:
+            continue
+        assert info["duality_gap"] == pytest.approx(info["objective"] - info["lower_bound"],
+                                                    abs=0, rel=0)
+        assert info["lower_bound"] <= info["objective"] + 1e-12
+
+
+def test_stored_flow_example_record_reproduces():
+    """The quantities quoted in Section 3.4 come from this stored record."""
+    import json, pathlib, sys
+    root = pathlib.Path(__file__).resolve().parents[1]
+    stored = root / "benchmark/results_paper/certificates/flow_example.json"
+    if not stored.exists():
+        pytest.skip("repository data not available")
+    sys.path.insert(0, str(root / "benchmark/certificates"))
+    from flow_example import run
+    rec, old = run(), json.loads(stored.read_text())
+    assert rec["status"] == old["status"]
+    for k in ("objective", "allowance", "flow_cap"):
+        assert rec[k] == pytest.approx(old[k], rel=1e-9)
+    assert rec["lower_bound"] == pytest.approx(old["lower_bound"], rel=1e-6)
+    assert rec["duality_gap"] == rec["objective"] - rec["lower_bound"]
+    assert rec["largest_distance"] / rec["smallest_positive_distance"] == pytest.approx(1e9)

@@ -2,7 +2,7 @@
 
     python replication/make_tables.py OUTDIR [--stored benchmark/results_paper]
 
-Writes one LaTeX fragment per table (table2_validation.tex ... table4_coverage.tex) and
+Writes one LaTeX fragment per table (table3_validation.tex ... table5_coverage.tex) and
 numbers.tex, a list of \\newcommand macros for every result quoted in the abstract and the
 text. The paper inputs these files, so a table or a quoted number cannot drift from the
 stored results. Rounding rule for times: integers at 10 seconds and above, one decimal from 1
@@ -59,7 +59,7 @@ class Numbers:
         return "\n".join(f"\\newcommand{{\\{k}}}{{{v}}}" for k, v in sorted(self.d.items())) + "\n"
 
 
-# ----------------------------------------------------------------------------- Table 2
+# ----------------------------------------------------------------------------- Table 3
 
 FAMILY = [("nearest", "Nearest neighbor"), ("optimal", "Optimal pair"), ("full", "Full"),
           ("quick", "Generalized full"), ("cem", "Coarsened exact"), ("exact", "Exact"),
@@ -69,7 +69,7 @@ CATS = ["identical", "equal weights, other pairs", "tie at first divergence",
         "error, same reason", "unresolved"]
 
 
-def table2(stored, N):
+def table3_validation(stored, N):
     led = pd.read_csv(stored / "validation" / "windows" / "validation_ledger.csv")
     lin = pd.read_csv(stored / "validation" / "linux" / "validation_ledger.csv")
     bad = set(led.category) - set(CATS)
@@ -100,6 +100,13 @@ def table2(stored, N):
     N["NUnresolved"] = tot["unresolved"]
     N["NIdenticalLinux"] = int((lin.category == "identical").sum())
     N["NPairDistCases"] = len(pairdist)
+    # exact R differences between the two candidate distances at the first divergent decision
+    # of the tie cases (computed in R before serialization, tests/validation/r_ties.R)
+    ties = led[led.category == "tie at first divergence"]
+    if "div_r_d_difference" in ties:
+        dd = ties.div_r_d_difference.abs()
+        N["TieDiffMin"] = sci(dd.min(), 2)
+        N["TieDiffMax"] = sci(dd.max(), 2)
     low = led[led.category == "lower total distance"]
     N["LowerMedianRatio"] = f"{low.total_ratio.median():.3f}"
     N["LowerMinRatio"] = f"{low.total_ratio.min():.4f}"
@@ -135,12 +142,12 @@ is {N.d['NIdenticalLinux']}.}}
 """
 
 
-# ----------------------------------------------------------------------------- Table 3
+# ----------------------------------------------------------------------------- Table 4
 
 DSN = {"lalonde": "LaLonde", "lalonde_dw": "Experimental", "nuclearplants": "Nuclear plants"}
 
 
-def table3(stored, N):
+def table4_stochastic(stored, N):
     py = pd.read_csv(stored / "stochastic" / "stochastic_python.csv")
     r = pd.read_csv(stored / "stochastic" / "stochastic_r.csv")
     lines = []
@@ -200,7 +207,7 @@ equivalence or superiority.}}
 """, card
 
 
-# ----------------------------------------------------------------------------- Table 4
+# ----------------------------------------------------------------------------- Table 6
 
 NAMES = {
     "nearest": "Nearest neighbor", "nearest_caliper": "Nearest neighbor, caliper 0.1",
@@ -215,7 +222,7 @@ NAMES = {
 ORDER = list(NAMES)
 
 
-def table4(stored, N):
+def table6_speed(stored, N):
     one = pd.read_csv(stored / "main_1thread" / "results.csv")
     mt = pd.read_csv(stored / "main_mt" / "results.csv")
     rerun = pd.read_csv(stored / "r_rerun" / "r_rerun.csv")
@@ -261,6 +268,13 @@ def table4(stored, N):
     bk = mt[(mt.n == n) & (mt.method == "nearest_mahal_exact_blk")].iloc[0]
     N["MahalBlkAllCPU"] = sec(bk.py_first_seconds)
     N["MaxCPURatio"] = f"{one.py_cpu_ratio.max():.2f}"
+    pmax = one.loc[one.py_cpu_ratio.idxmax()]
+    N["MaxCPURatioPySeconds"] = f"{pmax.py_first_seconds:.3f}"
+    N["MaxCPURatioPyN"] = num(int(pmax.n))
+    N["MaxCPURatioLong"] = f"{one[one.py_first_seconds >= 0.5].py_cpu_ratio.max():.2f}"
+    rmax = one.loc[one.r_cpu_ratio.idxmax()]
+    N["MaxCPURatioR"] = f"{rmax.r_cpu_ratio:.2f}"
+    N["MaxCPURatioRSeconds"] = f"{rmax.r_first_seconds:.2f}"
     m5 = one[(one.n == 500000) & (one.method == "nearest_mahal")].iloc[0]
     rr5 = rerun[(rerun.n == 500000) & (rerun.method == "nearest_mahal")]
     if len(rr5) and rr5.iloc[0].r_status == "ok":
@@ -340,7 +354,7 @@ $^d$A single process from a follow-up run after a fix to the \proglang{{R}} outp
 """
 
 
-# ----------------------------------------------------------------------------- Table 5
+# ----------------------------------------------------------------------------- Table 7
 
 BIG = {"nearest": "Nearest neighbor, 1:1", "nearest_caliper": "Nearest, caliper 0.1",
        "nearest_ratio2": "Nearest, 2:1", "nearest_replace": "Nearest, with replacement",
@@ -351,12 +365,8 @@ BIG = {"nearest": "Nearest neighbor, 1:1", "nearest_caliper": "Nearest, caliper 
        "summary": "\\fct{summary}", "estimate_effect": "\\fct{estimate\\_effect}"}
 
 
-def table5(stored, N):
+def table7_big(stored, N):
     d = pd.read_csv(stored / "big" / "results_big.csv")
-    eff = stored / "big" / "results_effect.csv"
-    if eff.exists():                      # rerun of estimate_effect with the current default
-        e = pd.read_csv(eff)
-        d = pd.concat([d[d.method != "estimate_effect"], e], ignore_index=True)
     order = list(BIG)
     d["o"] = d.method.map({k: i for i, k in enumerate(order)})
     d = d.sort_values("o")
@@ -380,6 +390,9 @@ def table5(stored, N):
     N["BigEffect"] = f"{ee.effect:.4f}"
     N["BigEffectSE"] = f"{ee.effect_se:.4f}"
     N["BigEffectVcov"] = str(ee.get("effect_vcov", "cluster"))
+    N["BigEffectSeconds"] = f"{ee.extra_seconds:.0f}"
+    N["BigFullSeconds"] = f"{d[d.method == 'full'].match_seconds.iloc[0]:.0f}"
+    N["BigSummarySeconds"] = f"{d[d.method == 'summary'].extra_seconds.iloc[0]:.0f}"
     body = "\n".join(rows)
     return rf"""\begin{{table}}[t!]
 \centering
@@ -394,15 +407,15 @@ Configuration & Time (s) & Matched units & \multicolumn{{2}}{{c}}{{Resident memo
 \end{{tabular}}
 \caption{{\label{{tab:big}} \pkg{{fastmatchit}} on 22{{,}}000{{,}}000 units (2{{,}}000{{,}}000 treated)
 with 20 covariates, one run per configuration. Times for \fct{{summary}} and
-\fct{{estimate\_effect}} exclude the preceding \fct{{matchit}} call; the \fct{{estimate\_effect}} row
-comes from a rerun with the default CR2 standard error. Memory is the resident set
+\fct{{estimate\_effect}} exclude the preceding \fct{{matchit}} call; \fct{{estimate\_effect}} used its
+default CR2 standard error. Memory is the resident set
 size sampled every 50 milliseconds, so short peaks between samples can be missed; it is a
 measurement, not a guaranteed upper bound.}}
 \end{{table}}
 """
 
 
-# ----------------------------------------------------------------------------- Table 6
+# ----------------------------------------------------------------------------- Table 8
 
 REG = {"baseline_seed1": "Baseline, seed 1", "baseline_seed2": "Baseline, seed 2",
        "baseline_seed3": "Baseline, seed 3", "treated_10pct": "8\\% treated",
@@ -411,7 +424,7 @@ REG = {"baseline_seed1": "Baseline, seed 1", "baseline_seed2": "Baseline, seed 2
        "mahal_20_covariates": "20 covariates", "scarce_controls": "Scarce controls (1.2:1)"}
 
 
-def table6(stored, N):
+def table8_regimes(stored, N):
     d = pd.read_csv(stored / "regimes" / "regimes.csv")
     big = d[d.n == 1000000].pivot_table(index="regime", columns="method", values="steady_seconds")
     small = d[d.n == 100000].pivot_table(index="regime", columns="method", values="steady_seconds")
@@ -430,6 +443,10 @@ def table6(stored, N):
     N["BaseNearest"] = sec(big.loc["baseline_seed1", "nearest"])
     N["BaseFull"] = sec(big.loc["baseline_seed1", "full"])
     N["MahalTwenty"] = sec(small.loc["mahal_20_covariates", "nearest_mahal"])
+    N["MahalBase"] = sec(small.loc["baseline_seed1", "nearest_mahal"])
+    slow = small.loc[["scarce_controls", "treated_50pct", "poor_overlap"], "nearest_mahal"]
+    N["MahalSlowMin"] = sec(slow.min())
+    N["MahalSlowMax"] = sec(slow.max())
     body = "\n".join(rows)
     return rf"""\begin{{table}}[t!]
 \centering
@@ -454,7 +471,7 @@ matching uses all covariates (6, or 20) and was run at 100{{,}}000 units only.}}
 """
 
 
-# ----------------------------------------------------------------------------- Table 7
+# ----------------------------------------------------------------------------- Table 9
 
 LIBS = [("fastmatchit", "\\pkg{fastmatchit}"), ("pymatchit-causal", "\\pkg{pymatchit-causal}"),
         ("cohortmatch", "\\pkg{cohortmatch}"), ("psmpy", "\\pkg{psmpy}"),
@@ -476,7 +493,7 @@ def stderr_text(stored, lib, n, key="nearest"):
     return ""
 
 
-def table7(stored, N):
+def table9_pylibs(stored, N):
     d = pd.read_csv(stored / "pylibs" / "results.csv")
     env = json.loads((stored / "pylibs" / "environment.json").read_text())
     rows = []
@@ -488,12 +505,10 @@ def table7(stored, N):
             r = g.iloc[0]
             if r.status != "ok":
                 st = str(r.status)
-                err = stderr_text(stored, lib, n)
-                if "limit" in err and "memory" in err and "Unable to allocate" not in err:
-                    st = "declined by the package (memory limit)"
-                else:
-                    st = "timeout" if st.startswith("timeout") else ("out of memory" if "memory" in st
-                                                                      else ("not attempted" if st.startswith("not attempted") else "failed"))
+                if st.startswith("failed"):
+                    st = "failed"
+                elif st.startswith("not attempted"):
+                    st = "not attempted"
                 rows.append(f"{num(n)} & {lab} & \\multicolumn{{6}}{{l}}{{{st}}} \\\\")
                 continue
             vs = str(r.get("vs_R", ""))
@@ -504,11 +519,44 @@ def table7(stored, N):
                         f"{r.max_abs_smd:.3f} & {agree} \\\\")
         rows.append("\\addlinespace")
     rows = rows[:-1]
-    vers = ", ".join(f"\\pkg{{{k}}}~{v}" for k, v in env.items()
-                     if k not in ("python", "platform") and not k.startswith("date") and v
-                     and "not installed" not in str(v))
-    N["PylibsVersions"] = vers
     pp = stored / "pylibs" / "per_process.csv"
+    pp = stored / "pylibs" / "per_process.csv"
+    vers = ", ".join(f"\\pkg{{{k}}}~{env[k]}" for k, _ in LIBS
+                     if env.get(k) and "not installed" not in str(env[k]))
+    N["PylibsVersions"] = vers
+    # figures quoted in Section 6.4
+    ok = d[d.status == "ok"]
+    near100 = ok[(ok.n == 100000) & (ok.method == "nearest")]
+    N["PylibsDoneHundredK"] = len(near100)
+    oth = near100[~near100.library.isin(["fastmatchit", "match-stream"])]
+    N["PylibsOtherFirstMin"] = f"{oth.first_seconds.min():.0f}"
+    N["PylibsOtherFirstMax"] = f"{oth.first_seconds.max():.0f}"
+    N["PylibsFMNearestFirst"] = f"{near100[near100.library == 'fastmatchit'].first_seconds.iloc[0]:.2f}"
+    N["PylibsMSNearestFirst"] = f"{near100[near100.library == 'match-stream'].first_seconds.iloc[0]:.1f}"
+    ms = ok[ok.library == "match-stream"]
+    score = ms[ms.method.isin(["nearest", "nearest_caliper", "nearest_ratio2", "nearest_replace",
+                               "nearest_exact"])]
+    N["MSScoreFirstMin"] = f"{score.first_seconds.min():.2f}"
+    N["MSScoreFirstMax"] = f"{score.first_seconds.max():.2f}"
+    N["MSScoreSteadyMin"] = f"{score.steady_seconds.min():.3f}"
+    N["MSScoreSteadyMax"] = f"{score.steady_seconds.max():.3f}"
+    N["MSConfigs"] = ms.method.nunique()
+    N["MSCells"] = len(ms)
+    N["MSIdentical"] = int(ms.vs_R.astype(str).str.startswith("identical").sum())
+    fmk = ok[ok.library == "fastmatchit"]
+    for lab, key in (("CEM", "cem"), ("Mahal", "nearest_mahal")):
+        a_ = ms[(ms.n == 100000) & (ms.method == key)].iloc[0]
+        b_ = fmk[(fmk.n == 100000) & (fmk.method == key)].iloc[0]
+        N[f"MS{lab}First"] = f"{a_.first_seconds:.3f}" if lab == "CEM" else f"{a_.first_seconds:.2f}"
+        N[f"MS{lab}Steady"] = f"{a_.steady_seconds:.3f}"
+        N[f"FM{lab}First"] = f"{b_.first_seconds:.3f}" if lab == "CEM" else f"{b_.first_seconds:.2f}"
+        N[f"FM{lab}Steady"] = f"{b_.steady_seconds:.3f}"
+    if pp.exists():
+        q0 = pd.read_csv(pp)
+        q0 = q0[(q0.library == "match-stream") & (q0.status == "ok")]
+        r0 = q0.loc[q0.first_seconds.idxmax()]
+        N["MSFirstMaxProcess"] = f"{r0.first_seconds:.2f}"
+        N["MSFirstMaxN"] = num(int(r0.n))
     if pp.exists():
         q = pd.read_csv(pp)
         q = q[q.status == "ok"]
@@ -517,7 +565,7 @@ def table7(stored, N):
         N["PylibsCellsSame"] = int((g == 1).sum())
         diff = g[g > 1].reset_index()
         N["PylibsCellsDiffer"] = len(diff)
-        # every cell of Table 8 (nearest neighbor) must be the same design in all processes
+        # every cell of Table 9 (nearest neighbor) must be the same design in all processes
         assert (g.xs("nearest", level="method") == 1).all()
     body = "\n".join(rows)
     return rf"""\begin{{table}}[t!]
@@ -535,9 +583,12 @@ $n$ & Package & First (s) & Steady (s) & Treated & Controls & Largest & Weights 
 \caption{{\label{{tab:pylibs}} 1:1 nearest neighbor matching without replacement on a logistic
 propensity score, using the settings in Appendix~\ref{{app:pylibs}}, with the same protocol
 for every package: three fresh processes per cell, the first call and up to two later calls
-timed in each, medians over processes. Versions: {vers}. ``Same up to scale'': the same matched
+timed in each, medians over processes. Versions: {vers}. ``Identical'': largest absolute
+weight difference from \pkg{{MatchIt}} below $10^{{-8}}$. ``Same up to scale'': the same matched
 units with weights proportional within groups. ``Largest $|$SMD$|$'': largest absolute
-standardized mean difference over the covariates. Matched counts, balance and weights are those
+standardized mean difference over the covariates and factor levels, each divided by its sample
+standard deviation among the treated, binary indicators included (the balance tables of
+\pkg{{MatchIt}} use the Bernoulli variance for binary variables, so values can differ slightly; a single maximum does not show which covariate produces it). Matched counts, balance and weights are those
 of the last process; in every cell shown, all three processes returned the same weights. At
 100{{,}}000 units \pkg{{cohortmatch}} declined the dense computation by design (its estimate,
 16~GB, exceeds its configured limit of 4~GB), whereas \pkg{{psmpy}} failed to allocate a 14.9~GiB
@@ -548,7 +599,7 @@ compares workflows, not algorithms, and does not rank the packages.}}
 """
 
 
-# ----------------------------------------------------------------------------- Table 8
+# ----------------------------------------------------------------------------- Table 5
 
 COV = {"lalonde_full": "LaLonde, full, ATT", "lalonde_full_het": "\\quad heteroskedastic errors",
        "lalonde_full_ate": "LaLonde, full, ATE", "lalonde_nearest": "LaLonde, 1:1 nearest, ATT",
@@ -557,7 +608,7 @@ COV = {"lalonde_full": "LaLonde, full, ATT", "lalonde_full_het": "\\quad heteros
        "support_10": "\\quad 10 controls at $x=1$", "support_20": "\\quad 20 controls at $x=1$"}
 
 
-def table8(stored, N):
+def table5_coverage(stored, N):
     d = pd.read_csv(stored / "inference" / "coverage.csv").set_index("key")
     rows = []
     for k, lab in COV.items():
@@ -624,6 +675,23 @@ variability added by rematching.}}
 """
 
 
+def sci(v, digits=3):
+    """LaTeX scientific notation, e.g. 3.50 \\times 10^{-6}."""
+    m, e = f"{v:.{digits - 1}e}".split("e")
+    return f"{m} \\times 10^{{{int(e)}}}".replace("-", "-")
+
+
+def certificates(stored, N):
+    """Quantities of the dense constrained full-matching example of Section 3.4, from the
+    stored solver record (benchmark/certificates/flow_example.py)."""
+    r = json.loads((stored / "certificates" / "flow_example.json").read_text())
+    N["FlowExCost"] = sci(r["objective"], 2)
+    N["FlowExBound"] = sci(r["lower_bound"], 2)
+    N["FlowExGap"] = sci(r["duality_gap"], 2)
+    N["FlowExAllowance"] = sci(r["allowance"], 3)
+    N["FlowExRange"] = f"10^{{{round(np.log10(r['largest_distance'] / r['smallest_positive_distance']))}}}"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
@@ -633,20 +701,21 @@ def main():
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     N = Numbers()
-    (out / "table2_validation.tex").write_text(table2(stored, N), encoding="utf-8", newline="\n")
+    certificates(stored, N)
+    (out / "table3_validation.tex").write_text(table3_validation(stored, N), encoding="utf-8", newline="\n")
     N["NLowerOrEqual"] = int(N.d["NLower"]) + int(N.d["NEqualTotal"])
     N["NTieOrWeights"] = int(N.d["NEqualWeights"]) + int(N.d["NTies"])
-    t3, card = table3(stored, N)
-    (out / "table3_stochastic.tex").write_text(t3, encoding="utf-8", newline="\n")
+    t3, card = table4_stochastic(stored, N)
+    (out / "table4_stochastic.tex").write_text(t3, encoding="utf-8", newline="\n")
     pd.DataFrame(card, columns=["dataset", "tols", "fastmatchit", "MatchIt"]).to_csv(lineterminator="\n", path_or_buf=
         out / "cardinality_sizes.csv", index=False)
-    (out / "table5_speed.tex").write_text(table4(stored, N), encoding="utf-8", newline="\n")
+    (out / "table6_speed.tex").write_text(table6_speed(stored, N), encoding="utf-8", newline="\n")
     SPREAD[0].to_csv(out / "speed_process_spread.csv", index=False, lineterminator="\n", float_format="%.10g")
     PAIRS[0].to_csv(out / "speed_process_pairings.csv", index=False, lineterminator="\n", float_format="%.10g")
-    (out / "table6_big.tex").write_text(table5(stored, N), encoding="utf-8", newline="\n")
-    (out / "table7_regimes.tex").write_text(table6(stored, N), encoding="utf-8", newline="\n")
-    (out / "table8_pylibs.tex").write_text(table7(stored, N), encoding="utf-8", newline="\n")
-    (out / "table4_coverage.tex").write_text(table8(stored, N), encoding="utf-8", newline="\n")
+    (out / "table7_big.tex").write_text(table7_big(stored, N), encoding="utf-8", newline="\n")
+    (out / "table8_regimes.tex").write_text(table8_regimes(stored, N), encoding="utf-8", newline="\n")
+    (out / "table9_pylibs.tex").write_text(table9_pylibs(stored, N), encoding="utf-8", newline="\n")
+    (out / "table5_coverage.tex").write_text(table5_coverage(stored, N), encoding="utf-8", newline="\n")
     (out / "numbers.tex").write_text(N.tex(), encoding="utf-8", newline="\n")
     print(N.tex())
 

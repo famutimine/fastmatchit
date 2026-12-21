@@ -206,10 +206,16 @@ small-sample adjustment of `sandwich::vcovCL()`, the estimator in MatchIt's vign
 several cluster variables with `cluster=`. In a coverage study on fixed full-matching designs
 (benchmark/inference), HC1 intervals covered 75% to 92% of the time at the nominal 95% and CR2
 intervals 95.5% to 99.4%, which is why CR2 is the default. CR2 has limits: when a subclass
-is fitted exactly (for example the only control in a covariate cell), it cannot estimate that
-part of the variance, and `estimate_effect()` then withholds the standard error and interval
-with an explanation (`result.diagnostics["cr2_lost_variance_share"]` gives the share); very
-small Satterthwaite df (below 4) give a warning. With `vcov="cluster"`, estimates and
+is fitted exactly (for example the only treated or control unit in a covariate cell), the data
+carry no information about the variance of those observations. If any part of the effect's
+variance comes from them (beyond a numerical tolerance of 1e-8 of the total under the identity
+working model), `estimate_effect()` withholds the standard error and interval with an
+explanation. `result.diagnostics["cr2_lost_variance_share"]` gives that share under the
+working model; it is not a bound on the share under heteroskedasticity, which can be much
+larger. Satterthwaite df below 4 give a warning, and df outside the possible range [1, rank]
+withhold inference as a numerical failure. Covariates are centered at their weighted mean in
+the target group and scaled before the fit, so shifting or rescaling a covariate does not
+change the estimate, standard error, df or the estimability decision. With `vcov="cluster"`, estimates and
 standard errors are identical to R's `lm()` with `sandwich` standard errors followed by
 `marginaleffects::avg_comparisons()`. For R users, the equivalent R code is:
 

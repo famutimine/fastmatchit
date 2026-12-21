@@ -282,7 +282,8 @@ def _cr2(X, w, resid, codes, G, c, return_p=False):
             pvec[idx.ravel()] = pg.ravel()
     V = M @ meat @ M
     diag = {"cr2_lost_variance_share": max(0.0, float(lost / hh)) if hh > 0 else 0.0,
-            "max_leverage": float(max_lev), "smallest_cluster": int(sizes[sizes > 0].min())}
+            "max_leverage": float(max_lev), "smallest_cluster": int(sizes[sizes > 0].min()),
+            "_rank": int(min(G, n - k))}
     # Gram matrix of the contrast's quadratic form: D + L'KL with L = [alpha; beta]
     L = np.vstack([alpha, beta])
     K = np.block([[MQM, -M], [-M, np.zeros((k, k))]])
@@ -304,7 +305,8 @@ def _cluster_sums(X, u, codes, G):
 
 
 MIN_CLUSTERS_WARN = 20
-CR2_LOST_SHARE_MAX = 0.01   # largest share of the effect's variance CR2 may leave unestimated
+CR2_UNSUPPORTED_TOL = 1e-8  # numerical tolerance on the working-model share of the contrast
+                            # carried by residual directions that the design cannot observe
 LOW_DF = 4.0                # Satterthwaite df below which a CR2 interval gets a warning
 
 
@@ -406,11 +408,15 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         interval. ``"CR2"`` is the bias-reduced cluster-robust estimator of Bell and McCaffrey
         (2002) with a t interval on Satterthwaite degrees of freedom (Pustejovsky and Tipton
         2018), as in ``clubSandwich``; it is often better calibrated when a few subclasses
-        carry much of the weight. CR2 cannot estimate the part of the variance carried by
-        residuals that the regression fits exactly within a subclass (for example the only
-        control in a covariate cell); when that part exceeds 1% of the variance, the estimate
+        carry much of the weight. The variance of observations that the regression fits exactly
+        within a subclass (for example the only treated or control unit in a covariate cell)
+        is not identified; when any part of the effect's variance comes from them (more than
+        a numerical tolerance of 1e-8 of it under the identity working model), the estimate
         is returned without standard error or interval, with an explanation, and
-        ``result.diagnostics`` gives the share. Degrees of freedom below 4 give a warning.
+        ``result.diagnostics`` gives the working-model share. Degrees of freedom below 4 give
+        a warning; df outside [1, rank] withhold inference. Covariates are centered at their
+        weighted mean in the target group and scaled before the fit, so the results do not
+        depend on the origin or units of any covariate.
     cluster : str or list of str, optional
         Cluster variable(s) when ``vcov="cluster"``. Defaults to ``"subclass"``.
     interaction : bool
@@ -469,25 +475,35 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
 
     names = ["(Intercept)", tname] + cov_names + \
         ([f"{tname}:{c}" for c in cov_names] if interaction and cov_names else [])
+    # target group of the estimand and its weights
+    target = {"ATT": a == 1, "ATC": a == 0, "ATE": np.ones(n, bool)}[estimand]
+    wt = w[target] / w[target].sum()
+    # center every covariate at its weighted mean in the target group and scale it to unit
+    # maximum magnitude. The fitted values do not change (the column space is the same), but
+    # the effect becomes the coefficient of the treatment, c = e_treat, with no covariate
+    # means in the contrast. This makes the estimability test, the fit and the variance free
+    # of the origin and units of every covariate (an offset of 10^6 in a covariate no longer
+    # enters the arithmetic).
+    k0 = Xc.shape[1]
+    if k0:
+        mu = wt @ Xc[target]
+        Xc = Xc - mu
+        sx = np.abs(Xc).max(axis=0)
+        sx[~(sx > 0)] = 1.0
+        Xc /= sx
+    else:
+        mu = sx = np.zeros(0)
     X = np.empty((n, len(names)), order="F")
     X[:, 0] = 1.0
     X[:, 1] = a
-    k0 = Xc.shape[1]
     if k0:
         X[:, 2:2 + k0] = Xc
         if interaction:
             np.multiply(Xc, a[:, None], out=X[:, 2 + k0:])
-    # difference of the treated and control designs, averaged over the target group:
-    # zero for the intercept and covariates, one for the treatment, covariate means for
-    # the interactions (g-computation is linear in the coefficients)
-    target = {"ATT": a == 1, "ATC": a == 0, "ATE": np.ones(n, bool)}[estimand]
-    wt = w[target] / w[target].sum()
-    c_full = np.zeros(len(names))
-    c_full[1] = 1.0
-    if k0 and interaction:
-        c_full[2 + k0:] = wt @ Xc[target]
-    cov_max = np.abs(Xc).max(axis=0) if k0 else np.zeros(0)
     del Xc
+    k_full = X.shape[1]
+    c_full = np.zeros(k_full)
+    c_full[1] = 1.0
     large = X.size > _LARGE
     if large:
         A = _cross(X, w)
@@ -497,15 +513,10 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
     if 1 not in keep:
         raise ValueError("the treatment coefficient cannot be estimated (treatment is collinear "
                          "with the covariates)")
-    if len(keep) < X.shape[1]:
-        # magnitude of the variable behind each column, used only for columns that are zero
-        # in the matched sample (their contrast entry must then be zero)
-        ref = np.ones(X.shape[1])
-        if k0 and interaction:
-            ref[2 + k0:] = cov_max
-        ok_c, bad = _contrast_estimable(c_full, keep, X.shape[1],
+    if len(keep) < k_full:
+        ok_c, bad = _contrast_estimable(c_full, keep, k_full,
                                         A=A if large else None,
-                                        Xw=None if large else X * np.sqrt(w)[:, None], ref=ref)
+                                        Xw=None if large else X * np.sqrt(w)[:, None])
         if not ok_c:
             cols = ", ".join(f"'{names[j]}'" for j, _ in bad)
             raise ValueError(
@@ -514,12 +525,20 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
                 "that fit the data equally well give different effects. Drop or recode the "
                 "covariate(s) involved, or use interaction=False if a common covariate slope "
                 "is acceptable")
-    if len(keep) < X.shape[1]:
         X = np.asfortranarray(X[:, keep])
+    # map from the centered, scaled coefficients to those of the original covariates, used
+    # only to report the coefficient table and the contrast in the original parametrization
+    Lmap = np.eye(k_full)
+    for j in range(k0):
+        Lmap[0, 2 + j] = -mu[j] / sx[j]
+        Lmap[2 + j, 2 + j] = 1.0 / sx[j]
+        if interaction:
+            Lmap[1, 2 + k0 + j] = -mu[j] / sx[j]
+            Lmap[2 + k0 + j, 2 + k0 + j] = 1.0 / sx[j]
+    Lmap = Lmap[np.ix_(keep, keep)]
     names = [names[j] for j in keep]
     cvec = c_full[keep]
-    # solve in equilibrated coordinates (unit-norm weighted columns), so that the fit does
-    # not depend on the units of the covariates
+    # solve in equilibrated coordinates (unit-norm weighted columns)
     if large:
         A = A[np.ix_(keep, keep)]
         sc = np.sqrt(np.diag(A))
@@ -588,20 +607,32 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
                              "coefficients; use fewer covariates or interaction=False")
         V, df_t, diagnostics = _cr2(X, w, resid, np.asarray(codes), len(uniq), cvec)
         diagnostics["df"] = df_t
+        diagnostics["working_model"] = "identity working covariance (CR2 default)"
         share = diagnostics["cr2_lost_variance_share"]
-        if share > CR2_LOST_SHARE_MAX:
+        rank_q = diagnostics.pop("_rank")
+        if share > CR2_UNSUPPORTED_TOL:
             inference_ok = False
             notes.append(
-                f"CR2 inference unavailable: {100 * share:.1f}% of the variance of the effect "
-                "estimate comes from residuals that the regression fits exactly within their "
-                "subclass (for example a covariate cell with a single control), and CR2 cannot "
-                "estimate that part; the point estimate is returned without a standard error. "
-                "Coarsen or drop the sparse covariate, use interaction=False, or match with "
-                "more controls per cell")
+                f"CR2 inference unavailable: under the identity working model, {100 * share:.3g}% "
+                "of the variance of the effect estimate comes from residuals that the "
+                "regression fits exactly within their subclass (for example a covariate cell "
+                "with a single treated or control unit). The data carry no information about "
+                "the variance of those observations, so no standard error can be estimated "
+                "for that part, and if their variance differs from the others the missing "
+                "part can be much larger than this share. The point estimate is returned "
+                "without a standard error. Coarsen or drop the sparse covariate, use "
+                "interaction=False, or match with more units per cell")
         elif not np.isfinite(df_t) or df_t <= 0:
             inference_ok = False
             notes.append("CR2 Satterthwaite degrees of freedom are undefined; inference is "
                          "unavailable")
+        elif not (1 - 1e-6 <= df_t <= rank_q * (1 + 1e-6)):
+            # the Satterthwaite df of a positive semidefinite quadratic form lies between 1
+            # and its rank; a value outside indicates numerical failure
+            inference_ok = False
+            notes.append(f"CR2 Satterthwaite degrees of freedom ({df_t:.4g}) fall outside the "
+                         f"possible range [1, {rank_q}]; this indicates a numerical failure, "
+                         "and inference is unavailable")
         elif df_t < LOW_DF:
             notes.append(f"CR2 Satterthwaite degrees of freedom are very small ({df_t:.2f}) "
                          f"although there are {len(uniq)} subclasses: a few subclasses carry "
@@ -637,8 +668,12 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         pval = float(2 * stats.norm.sf(abs(z))) if ok_se else np.nan
         q = stats.norm.ppf(1 - (1 - conf_level) / 2)
 
-    bse = np.sqrt(np.clip(np.diag(V), 0, None))
-    coef = pd.DataFrame({"estimate": beta, "std_error": bse}, index=names)
+    # coefficient table and contrast in the parametrization of the original covariates
+    beta_o = Lmap @ beta
+    V_o = Lmap @ V @ Lmap.T
+    c_o = np.linalg.solve(Lmap.T, cvec)
+    bse = np.sqrt(np.clip(np.diag(V_o), 0, None))
+    coef = pd.DataFrame({"estimate": beta_o, "std_error": bse}, index=names)
 
     return EffectResult(estimate=est, std_error=se, statistic=float(z), p_value=pval,
                         conf_low=est - q * se, conf_high=est + q * se, conf_level=conf_level,
@@ -646,6 +681,6 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
                         cluster=cluster, n=n, n_treated=int((a == 1).sum()),
                         n_control=int((a == 0).sum()), covariates=cov_names,
                         interaction=interaction, coefficients=coef,
-                        contrast=pd.Series(cvec, index=names), n_clusters=n_clusters,
+                        contrast=pd.Series(c_o, index=names), n_clusters=n_clusters,
                         df_resid=int(n - X.shape[1]), df=df_t, notes=notes,
                         diagnostics=diagnostics)

@@ -3,5 +3,11 @@ pymatchit-causal==0.6.1
 psmpy==0.3.16
 causalml==0.18.0
 cohortmatch==0.1.0
+match-stream==0.1.0
+# dependencies of match-stream at the versions of the recorded run
+polars==2.2.0
+hdfe-stream==0.13.4
+pyarrow==26.0.1
 psutil>=6.0
-# pysmatch==2.3.0 is installed with pip (its wheel has a duplicated file that uv refuses)
+# pysmatch==2.3.0 is installed with pip (its wheel has a duplicated file that uv refuses);
+# run_pylibs.py stops before any timing if a requested package does not import

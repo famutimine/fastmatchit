@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.1.8 (2026-12-20)
+
+* **Fixed: estimability and inference depended on the origin of a covariate.** Shifting a
+  covariate by a large constant could make a nonestimable effect pass the check, or remove
+  valid inference from a supported design. Covariates are now centered at their weighted mean
+  in the target group of the estimand and scaled before the interacted regression is formed, so
+  the effect is the coefficient of the treatment and the estimability test, fit, standard error
+  and df do not depend on the origin or units of any covariate, on the ordinary and the
+  block-wise paths. The coefficient table and contrast are still reported for the original
+  covariates.
+* **CR2: no default inference when the variance of an exactly fitted observation enters the
+  effect.** The previous 1% threshold on the working-model share is replaced by a numerical
+  tolerance (1e-8): the variance of a unit fitted exactly within its subclass (for example the
+  only treated or control unit in a covariate cell) is not identified, and a small share under
+  the identity working model can hide a large share under heteroskedasticity. The diagnostic is
+  labelled as a working-model quantity (`working_model`). Satterthwaite df outside [1, rank]
+  are treated as a numerical failure.
+* **Solver records:** `duality_gap` is always the returned cost minus the reported lower bound,
+  computed after tie-breaking, pruning and fallbacks. In unconstrained full matching it was the
+  residual of the intermediate assignment; that quantity is now `assignment_residual`.
+* **Comparison with other Python packages:** match-stream and its dependencies are pinned in
+  `benchmark/pylibs/requirements-pylibs.txt`. The launcher checks that every requested package
+  imports and every input exists before timing, exits nonzero on unexpected failures or an
+  incomplete grid, records every attempt (including failed and skipped cells) with exit status,
+  standard error file and run metadata, distinguishes a package declining a configuration by
+  its memory policy from a failed allocation, checks the weights of every timed call, and with
+  `--append` replaces only the rerun cells, verified through staging files.
+* **Replication checks:** the stochastic validator checks the exact set of cases, every
+  reported metric, the permitted solver status and the specific documented failure of each
+  program; a zero Python time fails, while a zero R time is reported as censored at the clock
+  resolution and excluded from ratios. Figure 3's plotted observations are compared with a
+  committed record. Generated tables are numbered as in the manuscript. R tie distances are
+  stored as exact doubles.
+* **Metadata:** the README no longer states unqualified agreement with R; the citation file
+  lists the concept DOI only (version DOIs are in the release history below).
+
+## Release identifiers
+
+| Version | Version DOI |
+|---|---|
+| 0.1.7 | 10.5281/zenodo.25456866 |
+| 0.1.6 | 10.5281/zenodo.25437412 |
+| Concept (all versions) | 10.5281/zenodo.25266189 |
+
 ## 0.1.7 (2026-12-20)
 
 * **Fixed: estimability check depended on units.** A nonestimable contrast in a covariate

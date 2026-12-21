@@ -1,7 +1,7 @@
 {
  "python": "3.12.9",
  "platform": "Windows-11-10.0.26300-SP0",
- "fastmatchit": "0.1.7",
+ "fastmatchit": "0.1.8",
  "numpy": "2.5.3",
  "scipy": "1.18.1",
  "r": {

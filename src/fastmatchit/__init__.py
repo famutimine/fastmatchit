@@ -20,4 +20,4 @@ __all__ = ["matchit", "MatchIt", "match_data", "get_matches", "add_s_weights",
            "euclidean_dist", "load_lalonde", "estimate_effect", "EffectResult",
            "CertificationWarning", "set_num_threads", "get_num_threads"]
 
-__version__ = "0.1.7"
+__version__ = "0.1.8"

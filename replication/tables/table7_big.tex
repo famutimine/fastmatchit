@@ -6,26 +6,26 @@
 Configuration & Time (s) & Matched units & \multicolumn{2}{c}{Resident memory (GiB)} \\
  & & & process peak & added in call \\
 \midrule
-Nearest neighbor, 1:1 & 82 & 4{,}000{,}000 & 5.4 & 2.3 \\
-Nearest, caliper 0.1 & 81 & 3{,}995{,}038 & 5.4 & 2.2 \\
-Nearest, 2:1 & 81 & 6{,}000{,}000 & 5.4 & 2.3 \\
+Nearest neighbor, 1:1 & 83 & 4{,}000{,}000 & 5.4 & 2.3 \\
+Nearest, caliper 0.1 & 80 & 3{,}995{,}038 & 5.4 & 2.3 \\
+Nearest, 2:1 & 83 & 6{,}000{,}000 & 5.4 & 2.3 \\
 Nearest, with replacement & 76 & 3{,}753{,}558 & 5.4 & 2.2 \\
-Nearest within factor levels & 84 & 4{,}000{,}000 & 5.4 & 2.3 \\
-Nearest, Mahalanobis (3 covariates) & 106 & 4{,}000{,}000 & 7.5 & 4.4 \\
+Nearest within factor levels & 83 & 4{,}000{,}000 & 5.4 & 2.3 \\
+Nearest, Mahalanobis (3 covariates) & 106 & 4{,}000{,}000 & 7.5 & 4.5 \\
 Optimal pair & 83 & 4{,}000{,}000 & 5.7 & 1.9 \\
-Full & 308 & 22{,}000{,}000 & 8.0 & 4.9 \\
-Generalized full (quick) & 88 & 22{,}000{,}000 & 6.7 & 3.6 \\
+Full & 314 & 22{,}000{,}000 & 7.7 & 4.6 \\
+Generalized full (quick) & 86 & 22{,}000{,}000 & 6.7 & 3.6 \\
 Subclassification & 70 & 22{,}000{,}000 & 5.1 & 2.1 \\
 Exact (4 covariates) & 4 & 22{,}000{,}000 & 4.3 & 1.2 \\
 Coarsened exact & 45 & 10{,}426{,}468 & 8.4 & 5.4 \\
-\fct{summary} & 309 &  & 6.2 & 2.3 \\
-\fct{estimate\_effect} & 78 &  & 7.6 & 3.6 \\
+\fct{summary} & 312 &  & 6.2 & 2.3 \\
+\fct{estimate\_effect} & 63 &  & 8.4 & 4.5 \\
 \bottomrule
 \end{tabular}
 \caption{\label{tab:big} \pkg{fastmatchit} on 22{,}000{,}000 units (2{,}000{,}000 treated)
 with 20 covariates, one run per configuration. Times for \fct{summary} and
-\fct{estimate\_effect} exclude the preceding \fct{matchit} call; the \fct{estimate\_effect} row
-comes from a rerun with the default CR2 standard error. Memory is the resident set
+\fct{estimate\_effect} exclude the preceding \fct{matchit} call; \fct{estimate\_effect} used its
+default CR2 standard error. Memory is the resident set
 size sampled every 50 milliseconds, so short peaks between samples can be missed; it is a
 measurement, not a guaranteed upper bound.}
 \end{table}
