@@ -591,7 +591,7 @@ weight difference from \pkg{{MatchIt}} below $10^{{-8}}$. ``Same up to scale'': 
 units with weights proportional within groups. ``Largest $|$SMD$|$'': largest absolute
 standardized mean difference over the covariates and factor levels, each divided by its sample
 standard deviation among the treated, binary indicators included (the balance tables of
-\pkg{{MatchIt}} use the Bernoulli variance for binary variables, so values can differ slightly). Matched counts, balance and weights are those
+\pkg{{MatchIt}} use the Bernoulli variance for binary variables, so values can differ slightly; a single maximum does not show which covariate produces it). Matched counts, balance and weights are those
 of the last process; in every cell shown, all three processes returned the same weights. At
 100{{,}}000 units \pkg{{cohortmatch}} declined the dense computation by design (its estimate,
 16~GB, exceeds its configured limit of 4~GB), whereas \pkg{{psmpy}} failed to allocate a 14.9~GiB
