@@ -276,7 +276,14 @@ def table6_speed(stored, N):
     N["MTReplaceFaster"] = f"{-chg['nearest_replace']:.1f}"
     rest = chg.drop(["nearest_mahal", "nearest_mahal_exact_blk", "nearest_replace"]).abs()
     N["MTOtherMax"] = f"{rest.max():.1f}"
-    N["MTOtherMaxMethod"] = NAMES[rest.idxmax()].lower()
+    phrase = {"nearest": "nearest-neighbor matching", "nearest_caliper": "caliper matching",
+              "nearest_ratio2": "2:1 matching", "nearest_exact": "matching within factor levels",
+              "optimal": "optimal pair matching", "optimal_exact_blk": "blocked optimal matching",
+              "full": "full matching", "full_exact_blk": "blocked full matching",
+              "full_caliper": "full matching with a caliper", "quick": "generalized full matching",
+              "subclass": "subclassification", "cem": "coarsened exact matching",
+              "summary": "the balance summary"}
+    N["MTOtherMaxMethod"] = phrase[rest.idxmax()]
     N["MaxCPURatio"] = f"{one.py_cpu_ratio.max():.2f}"
     pmax = one.loc[one.py_cpu_ratio.idxmax()]
     N["MaxCPURatioPySeconds"] = f"{pmax.py_first_seconds:.3f}"

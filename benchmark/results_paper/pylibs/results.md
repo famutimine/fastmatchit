@@ -1,21 +1,21 @@
 # Python matching libraries on the benchmark data
 
-Versions: fastmatchit 0.1.8, pymatchit-causal 0.6.1, cohortmatch 0.1.0, psmpy 0.3.16, pysmatch 2.3.0, causalml 0.18.0, match-stream 0.1.0
-Machine: Windows-11-10.0.26300-SP0; runs: 2026-12-19 18:00 (fastmatchit, pymatchit-causal, cohortmatch, psmpy, pysmatch, causalml); 2026-12-20 08:51 (match-stream); 2026-12-20 13:31 (match-stream); 2026-12-20 22:51 (fastmatchit)
+Versions: fastmatchit 0.1.9, pymatchit-causal 0.6.1, cohortmatch 0.1.0, psmpy 0.3.16, pysmatch 2.3.0, causalml 0.18.0, match-stream 0.1.0
+Machine: Windows-11-10.0.26300-SP0; runs: 2026-12-19 18:00 (fastmatchit, pymatchit-causal, cohortmatch, psmpy, pysmatch, causalml); 2026-12-20 08:51 (match-stream); 2026-12-20 13:31 (match-stream); 2026-12-20 22:51 (fastmatchit); 2026-12-21 08:17 (fastmatchit)
 
 First and steady: median over fresh processes of the first matching call and of the later calls in the same process, including propensity score estimation (import and data loading excluded). Max |SMD|: largest absolute standardized mean difference over covariates after matching. vs R: agreement with R MatchIt on the same data and settings.
 
 | n | library | method | first (s) | steady (s) | matched | max abs SMD | same units as R | vs R MatchIt |
 |---|---|---|---|---|---|---|---|---|
-| 1,000 | fastmatchit | nearest | 0.314 | 0.006 | 576 | 0.148 | yes | identical weights |
-| 1,000 | fastmatchit | nearest_caliper | 0.296 | 0.006 | 518 | 0.114 | yes | identical weights |
-| 1,000 | fastmatchit | nearest_ratio2 | 0.292 | 0.006 | 864 | 0.353 | yes | identical weights |
-| 1,000 | fastmatchit | nearest_replace | 0.363 | 0.008 | 480 | 0.150 | yes | identical weights |
-| 1,000 | fastmatchit | nearest_exact | 0.297 | 0.008 | 576 | 0.119 | yes | identical weights |
-| 1,000 | fastmatchit | nearest_mahal | 0.301 | 0.008 | 576 | 0.279 | yes | identical weights |
-| 1,000 | fastmatchit | optimal | 0.330 | 0.007 | 576 | 0.126 | no | total distance py/R = 0.998662 |
-| 1,000 | fastmatchit | full | 0.519 | 0.008 | 1,000 | 0.089 | yes | total distance py/R = 0.981952 |
-| 1,000 | fastmatchit | subclass | 0.062 | 0.005 | 1,000 | 0.057 | yes | identical weights |
+| 1,000 | fastmatchit | nearest | 0.323 | 0.005 | 576 | 0.148 | yes | identical weights |
+| 1,000 | fastmatchit | nearest_caliper | 0.297 | 0.006 | 518 | 0.114 | yes | identical weights |
+| 1,000 | fastmatchit | nearest_ratio2 | 0.297 | 0.006 | 864 | 0.353 | yes | identical weights |
+| 1,000 | fastmatchit | nearest_replace | 0.366 | 0.008 | 480 | 0.150 | yes | identical weights |
+| 1,000 | fastmatchit | nearest_exact | 0.295 | 0.007 | 576 | 0.119 | yes | identical weights |
+| 1,000 | fastmatchit | nearest_mahal | 0.297 | 0.007 | 576 | 0.279 | yes | identical weights |
+| 1,000 | fastmatchit | optimal | 0.321 | 0.007 | 576 | 0.126 | no | total distance py/R = 0.998662 |
+| 1,000 | fastmatchit | full | 0.525 | 0.008 | 1,000 | 0.089 | yes | total distance py/R = 0.981952 |
+| 1,000 | fastmatchit | subclass | 0.057 | 0.005 | 1,000 | 0.057 | yes | identical weights |
 | 1,000 | fastmatchit | cem | 0.008 | 0.006 | 196 | 0.128 | yes | identical weights |
 | 1,000 | pymatchit-causal | nearest | 0.150 | 0.071 | 576 | 0.148 | yes | identical weights |
 | 1,000 | pymatchit-causal | nearest_caliper | 0.141 | 0.066 | 518 | 0.114 | yes | identical weights |
@@ -50,15 +50,15 @@ First and steady: median over fresh processes of the first matching call and of 
 | 1,000 | match-stream | nearest_exact | 2.216 | 0.215 | 576 | 0.119 | yes | identical weights |
 | 1,000 | match-stream | nearest_mahal | 0.387 | 0.053 | 576 | 0.279 | yes | identical weights |
 | 1,000 | match-stream | cem | 0.012 | 0.006 | 196 | 0.128 | yes | identical weights |
-| 10,000 | fastmatchit | nearest | 0.315 | 0.014 | 5,630 | 0.111 | yes | identical weights |
-| 10,000 | fastmatchit | nearest_caliper | 0.306 | 0.014 | 5,190 | 0.038 | yes | identical weights |
-| 10,000 | fastmatchit | nearest_ratio2 | 0.310 | 0.015 | 8,445 | 0.349 | yes | identical weights |
-| 10,000 | fastmatchit | nearest_replace | 0.340 | 0.018 | 4,696 | 0.032 | yes | identical weights |
-| 10,000 | fastmatchit | nearest_exact | 0.305 | 0.016 | 5,630 | 0.094 | yes | identical weights |
-| 10,000 | fastmatchit | nearest_mahal | 0.573 | 0.284 | 5,630 | 0.198 | yes | identical weights |
-| 10,000 | fastmatchit | optimal | 0.326 | 0.024 | 5,630 | 0.111 | no | total distance py/R = 0.999196 |
-| 10,000 | fastmatchit | full | 0.402 | 0.032 | 10,000 | 0.033 | yes | total distance py/R = 0.709960 |
-| 10,000 | fastmatchit | subclass | 0.066 | 0.013 | 10,000 | 0.047 | yes | identical weights |
+| 10,000 | fastmatchit | nearest | 0.305 | 0.018 | 5,630 | 0.111 | yes | identical weights |
+| 10,000 | fastmatchit | nearest_caliper | 0.307 | 0.015 | 5,190 | 0.038 | yes | identical weights |
+| 10,000 | fastmatchit | nearest_ratio2 | 0.311 | 0.015 | 8,445 | 0.349 | yes | identical weights |
+| 10,000 | fastmatchit | nearest_replace | 0.359 | 0.019 | 4,696 | 0.032 | yes | identical weights |
+| 10,000 | fastmatchit | nearest_exact | 0.367 | 0.021 | 5,630 | 0.094 | yes | identical weights |
+| 10,000 | fastmatchit | nearest_mahal | 0.680 | 0.335 | 5,630 | 0.198 | yes | identical weights |
+| 10,000 | fastmatchit | optimal | 0.383 | 0.034 | 5,630 | 0.111 | no | total distance py/R = 0.999196 |
+| 10,000 | fastmatchit | full | 0.434 | 0.046 | 10,000 | 0.033 | yes | total distance py/R = 0.709960 |
+| 10,000 | fastmatchit | subclass | 0.069 | 0.014 | 10,000 | 0.047 | yes | identical weights |
 | 10,000 | fastmatchit | cem | 0.012 | 0.009 | 7,337 | 0.143 | yes | identical weights |
 | 10,000 | pymatchit-causal | nearest | 1.224 | 1.152 | 5,630 | 0.111 | yes | identical weights |
 | 10,000 | pymatchit-causal | nearest_caliper | 1.112 | 1.031 | 5,190 | 0.038 | yes | identical weights |
@@ -93,16 +93,16 @@ First and steady: median over fresh processes of the first matching call and of 
 | 10,000 | match-stream | nearest_exact | 2.363 | 0.264 | 5,630 | 0.094 | yes | identical weights |
 | 10,000 | match-stream | nearest_mahal | 0.412 | 0.085 | 5,630 | 0.198 | yes | identical weights |
 | 10,000 | match-stream | cem | 0.016 | 0.008 | 7,337 | 0.143 | yes | identical weights |
-| 100,000 | fastmatchit | nearest | 0.524 | 0.157 | 55,558 | 0.067 | yes | identical weights |
-| 100,000 | fastmatchit | nearest_caliper | 0.533 | 0.154 | 52,314 | 0.012 | yes | identical weights |
-| 100,000 | fastmatchit | nearest_ratio2 | 0.521 | 0.174 | 83,337 | 0.298 | yes | identical weights |
-| 100,000 | fastmatchit | nearest_replace | 0.504 | 0.144 | 46,537 | 0.011 | yes | identical weights |
-| 100,000 | fastmatchit | nearest_exact | 0.458 | 0.178 | 55,558 | 0.078 | yes | identical weights |
-| 100,000 | fastmatchit | nearest_mahal | 1.311 | 1.066 | 55,558 | 0.119 | yes | identical weights |
-| 100,000 | fastmatchit | optimal | 0.544 | 0.271 | 55,558 | 0.067 |  | no R result |
-| 100,000 | fastmatchit | full | 0.841 | 0.405 | 100,000 | 0.014 |  | no R result |
-| 100,000 | fastmatchit | subclass | 0.167 | 0.114 | 100,000 | 0.043 | yes | identical weights |
-| 100,000 | fastmatchit | cem | 0.047 | 0.048 | 94,797 | 0.166 | yes | identical weights |
+| 100,000 | fastmatchit | nearest | 0.460 | 0.149 | 55,558 | 0.067 | yes | identical weights |
+| 100,000 | fastmatchit | nearest_caliper | 0.430 | 0.139 | 52,314 | 0.012 | yes | identical weights |
+| 100,000 | fastmatchit | nearest_ratio2 | 0.445 | 0.148 | 83,337 | 0.298 | yes | identical weights |
+| 100,000 | fastmatchit | nearest_replace | 0.475 | 0.145 | 46,537 | 0.011 | yes | identical weights |
+| 100,000 | fastmatchit | nearest_exact | 0.458 | 0.160 | 55,558 | 0.078 | yes | identical weights |
+| 100,000 | fastmatchit | nearest_mahal | 1.342 | 0.937 | 55,558 | 0.119 | yes | identical weights |
+| 100,000 | fastmatchit | optimal | 0.551 | 0.268 | 55,558 | 0.067 |  | no R result |
+| 100,000 | fastmatchit | full | 0.799 | 0.394 | 100,000 | 0.014 |  | no R result |
+| 100,000 | fastmatchit | subclass | 0.176 | 0.115 | 100,000 | 0.043 | yes | identical weights |
+| 100,000 | fastmatchit | cem | 0.049 | 0.048 | 94,797 | 0.166 | yes | identical weights |
 | 100,000 | pymatchit-causal | nearest | 169.425 |  | 55,558 | 0.067 | yes | identical weights |
 | 100,000 | pymatchit-causal | nearest_caliper | 142.316 |  | 52,314 | 0.012 | yes | identical weights |
 | 100,000 | pymatchit-causal | nearest_ratio2 | 407.356 |  | 83,337 | 0.298 | yes | same weights up to a constant per group |
