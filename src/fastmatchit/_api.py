@@ -113,8 +113,14 @@ def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
     exact, mahvars, antiexact : list of column names or one-sided formula "~ a + b"
     discard : "none" | "both" | "control" | "treated" | boolean array
     caliper : float or dict, e.g. ``0.2`` or ``{"": 0.2, "age": 5}`` ("" = distance)
+    replace : bool, allow controls to be reused
+    s_weights : column name or one finite nonnegative weight per unit, with positive
+        total weight in each treatment group
     ratio : int (or float with ``max_controls`` for variable-ratio matching)
     random_state : seed for any randomness (m_order="random", genetic, forests, ...)
+
+    A supplied score vector and all caliper widths must be finite. Use None for no
+    caliper. A distance matrix may use infinity to represent forbidden edges.
 
     Extra method-specific arguments (``min_controls``, ``max_controls``, ``reuse_max``,
     ``unit_id``, ``subclass``, ``min_n``, ``cutpoints``, ``grouping``, ``k2k``,
@@ -135,6 +141,8 @@ def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
         if method not in METHODS:
             raise ValueError(f"method must be one of {METHODS} or None")
     _check_kwargs(method, kwargs)
+    if not isinstance(replace, (bool, np.bool_)):
+        raise ValueError("`replace` must be a boolean")
     options_used = dict(kwargs)
 
     lhs, rhs = D.split_formula(formula)
@@ -192,10 +200,14 @@ def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
             sw = np.asarray(data[s_weights], float)
         else:
             sw = np.asarray(s_weights, float)
-        if len(sw) != n:
+        if sw.shape != (n,):
             raise ValueError("`s_weights` must be the same length as the treatment vector")
         if np.isnan(sw).any():
             raise ValueError("missing values are not allowed in `s_weights`")
+        if not np.isfinite(sw).all() or (sw < 0).any():
+            raise ValueError("`s_weights` must be finite and nonnegative")
+        if any(not np.any(sw[treat == arm] > 0) for arm in (0, 1)):
+            raise ValueError("`s_weights` need positive mass in each treatment group")
 
     # distance
     kind, dval, dlink = DIST.process_distance(distance, method)
@@ -253,6 +265,10 @@ def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
         elif dmat.shape != ((treat == 1).sum(), (treat == 0).sum()):
             raise ValueError("when supplied as a matrix, `distance` must have dimensions NxN or N1xN0")
 
+    # A vector of scores must be finite. In a distance matrix, infinity
+    # can instead denote a forbidden edge, so leave matrix handling separate.
+    if ps is not None and (ps.shape != (n,) or not np.isfinite(ps).all()):
+        raise ValueError("`distance` must contain one finite score per row")
     # discard
     discarded = _discard(treat, ps, discard)
     if reestimate and discarded.any() and kind in DIST.PS_MODELS:
@@ -261,6 +277,8 @@ def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
                                       s_weights=None if sw is None else sw[keep],
                                       estimand=estimand, options=dict(dist_opts))
         ps = ps.copy()
+        if not np.isfinite(ps2).all():
+            raise ValueError("reestimated `distance` scores must be finite")
         ps[keep] = ps2
 
     # Mahalanobis-type covariates (computed once; used by several methods)
@@ -491,7 +509,8 @@ def _process_caliper(caliper, method, data, covs, mahcovs, ps, dmat, discarded, 
     if np.isscalar(caliper):
         caliper = {"": float(caliper)}
     caliper = {("" if k in (None, "distance") else k): float(v) for k, v in dict(caliper).items()}
-    caliper = {k: v for k, v in caliper.items() if np.isfinite(v)}
+    if not all(np.isfinite(v) for v in caliper.values()):
+        raise ValueError("`caliper` widths must be finite. Use None for no restriction")
     if not caliper:
         return None, None
     if "" in caliper and ps is None and dmat is None:
@@ -512,7 +531,10 @@ def _process_caliper(caliper, method, data, covs, mahcovs, ps, dmat, discarded, 
                 v = src[k]
                 if isinstance(v.dtype, pd.CategoricalDtype) or D.is_text_dtype(v.dtype):
                     raise ValueError(f"Calipers cannot be used with factor or character variables: {k}")
-                return np.asarray(v, float)
+                values = np.asarray(v, float)
+                if not np.isfinite(values).all():
+                    raise ValueError(f"`caliper` variable {k} must be finite")
+                return values
         raise ValueError(f"All variables named in `caliper` must be in `data`: {k}")
 
     out = {}
@@ -523,6 +545,8 @@ def _process_caliper(caliper, method, data, covs, mahcovs, ps, dmat, discarded, 
                                  "`std_caliper` must be False for the distance")
             x = getvar(k)
             v = v * np.std(x[~discarded], ddof=1)
+            if not np.isfinite(v):
+                raise ValueError("standardized `caliper` width must be finite")
         out[k] = v
     if any(v < 0 for v in out.values()) and method not in ("nearest", "genetic", "full"):
         raise ValueError(f"calipers cannot be negative with method = '{method}'")

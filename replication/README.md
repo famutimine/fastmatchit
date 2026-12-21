@@ -1,7 +1,13 @@
 # Replication materials
 
 For the paper "fastmatchit: Fast and Scalable Matching for Causal Inference in Python"
-(fastmatchit 0.1.9).
+(reference measurements from fastmatchit 0.1.9).
+
+The archived tables and timings retain their original version. Use the v0.1.9 tag to
+reconstruct the historical environment. Installing from this checkout runs the examples and
+new measurements with the current code. The `--tables-only` option reads the archived data.
+The quick route uses stored R validation references and runs the live R speed comparison
+when Rscript is available. Use `--run-r` to regenerate the R validation references.
 
 ## Contents
 
@@ -46,7 +52,7 @@ record the versions that produced them). The paper used R as distributed by CRAN
 with its reference BLAS; exact floating-point ties can be broken differently with other
 builds (see `tests/validation/README.md`).
 
-The R effect references (Section 5.2) are rebuilt with
+The R effect references (Section 5.3) are rebuilt with
 
     python tests/effect_export.py out/effect_inputs
     Rscript tests/effect_reference.R out/effect_inputs tests/fixtures/effect_reference.json
@@ -66,7 +72,7 @@ and genetic and cardinality matching (Table 4) with
 | Solver, tie, thread, GLM and effect checks | `part3_pytest_log.txt` |
 | Table 6 and Figure 3, up to 100,000 units | `table6/results.md`, `table6/results.csv` |
 | fastmatchit at the largest size | `table6_fastmatchit_n1000000.csv` (`n100000` with `--quick`) |
-| All tables from stored results (`--tables-only`) | LaTeX tables and `numbers.tex` in `tables/`, data files `table3_*.csv` to `table9_pylibs.csv`, `figure3_speed.pdf` |
+| All tables from stored results (`--tables-only`) | LaTeX tables and `numbers.tex` in `tables/`, 14 data exports including `table9_pylibs_per_process.csv`, `figure3_speed.pdf` |
 
 Times depend on the computer.
 
@@ -91,14 +97,18 @@ reported in the paper are in `benchmark/results_paper/`:
 | Table 5 (coverage of effect intervals) | `inference/` |
 | Effect references | `effect/` |
 
-What is preserved differs by study:
+For fastmatchit 0.1.9, resolve `raw/` paths in the `stderr_file` column of
+`pylibs/per_process.csv` inside `pylibs/fastmatchit_stderr_0.1.9.tgz`. Older archive-qualified
+paths name the archive before the colon. Empty fields represent unavailable metadata.
+
+The stored results are organized as follows.
 
 | Folder | Preserved |
 |---|---|
 | `validation/`, `stochastic/` | Case ledgers and every per-run record, with environments |
 | `main_1thread/`, `main_mt/`, `r_rerun/` | Every process's first and steady times and statuses, environments; error output of failed workers |
-| `pylibs/` | Results, one record per attempt (`per_process.csv`: status, exit code where recorded, error file, times, run metadata and SHA-256 of each process's weights, and of every timed call for the match-stream rerun), error output (`pylibs_stderr.tgz`, `match_stream_stderr_0.1.8.tgz`, `fastmatchit_stderr_0.1.9.tgz`), environment with the list of runs; the earlier match-stream run in `superseded_match_stream_run/`; the raw weight files (95 MB) are not included |
-| `big/`, `regimes/`, `cold_start/` | One record per run with timing, memory and solver statuses; no separate environment file (same software as the speed runs of the same days) |
+| `pylibs/` | Results, one record per attempt (`per_process.csv`: status, exit code where recorded, error file, times, run metadata and SHA-256 of each process's weights, and of every timed call for the latest fastmatchit and match-stream runs), error output (`pylibs_stderr.tgz`, `match_stream_stderr_0.1.8.tgz`, `fastmatchit_stderr_0.1.9.tgz`), environment with the list of runs; the earlier match-stream run in `superseded_match_stream_run/`; the raw weight files (95 MB) are not included |
+| `big/`, `regimes/`, `cold_start/` | One record per run with timing, memory and solver statuses; `big/environment.json` gives the large-run environment. See the corresponding speed-run environments for the other studies |
 | `inference/` | Every scenario with design, noise model, seed, exact SD, mean and RMS SE, expected CR2 SE, unestimated share, df, coverage counts and Monte Carlo intervals |
 | `acceptance/0.1.7`, `acceptance/0.1.8`, `acceptance/0.1.9` | For each version: the referee's acceptance script results (for 0.1.9 also the fifth-round script and the 160 coefficient comparisons) from the source and wheel installations, the R preflight, the Windows test logs, the quick replication and tables-only logs and the environment freezes |
 | `certificates/` | The solver record of the constrained full matching example quoted in Section 3.4 |

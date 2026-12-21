@@ -65,6 +65,8 @@ def test_nuisance_se_unavailable_but_effect_supported():
     ("first_seconds", -1), ("first_seconds", float("inf")), ("first_seconds", True),
     ("steady_seconds", [0, 0]), ("steady_seconds", [1, float("nan")]),
     ("steady_seconds", [1]), ("steady_seconds", [1, 2, 3]), ("first_cpu", -1),
+    ("steady_cpu", [0., -1.]), ("steady_cpu", [1., float("inf")]),
+    ("steady_cpu", None), ("steady_cpu", [1.]),
     ("n_matched", 101), ("n_matched", 0), ("n_matched", 1.2), ("missing", None),
     ("malformed", None), ("exit", None), ("data", None), ("valid", None)])
 def test_python_only_driver(tmp_path, field, bad):
@@ -72,7 +74,8 @@ def test_python_only_driver(tmp_path, field, bad):
     driver = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(driver)
     driver.OUT = tmp_path
-    row = dict(first_seconds=1., steady_seconds=[2., 4.], first_cpu=0., n_matched=50)
+    row = dict(first_seconds=1., steady_seconds=[2., 4.], first_cpu=0., steady_cpu=[0., 1.],
+               n_matched=50)
     (tmp_path / "part5_nearest_100.json").write_text(json.dumps(row))
     csv = tmp_path / "table6_fastmatchit_n100.csv"
     csv.write_text("stale")

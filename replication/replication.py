@@ -324,7 +324,8 @@ def part3(reps=10000):
     log("Part 3: solver, tie, thread, GLM, effect and replication-driver tests")
     tests = ["test_solver.py", "test_bounds.py", "test_ties.py", "test_threads.py", "test_glm.py",
              "test_effect.py", "test_parity.py", "test_formula_dot.py", "test_docs.py",
-             "test_replication.py", "test_tables.py", "test_revision5.py"]
+             "test_replication.py", "test_tables.py", "test_revision5.py",
+             "test_input_domains.py"]
     run("part 3", [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                    *[ROOT / "tests" / t for t in tests]], "part3_pytest_log.txt")
     log(f"Part 3b: coverage of effect intervals on fixed matched designs (Table 5), {reps} draws")
@@ -370,6 +371,9 @@ def validate_worker(o, n):
     st = o.get("steady_seconds")
     if not isinstance(st, list) or len(st) != 2 or not all(valid(x) for x in st):
         raise ValueError("expected two positive finite steady_seconds")
+    cpu = o.get("steady_cpu")
+    if not isinstance(cpu, list) or len(cpu) != 2 or not all(valid(x, False) for x in cpu):
+        raise ValueError("expected two nonnegative finite steady_cpu times")
     matched = o.get("n_matched")
     if type(matched) is not int or not 1 <= matched <= n:
         raise ValueError("invalid n_matched")

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.10 (2026-12-21)
+
+* Reject nonfinite score vectors before matching. A missing score or infinite score
+  now raises `ValueError`. Matrix distances can still use infinity for forbidden edges.
+* Reject missing or infinite calipers, nonfinite numeric caliper variables and
+  non-Boolean `replace` values. Pass `None` to omit a caliper.
+* Validate sampling weights before fitting or matching. Supply one finite, nonnegative
+  weight per row and positive total weight in each treatment group.
+* Check both steady CPU measurements in the Python-only replication step. Document
+  the archive layout and distinguish historical paper measurements from fresh runs.
+
 ## 0.1.9 (2026-12-21)
 
 * `estimate_effect()`: covariates are centered at an observed target unit before the weighted

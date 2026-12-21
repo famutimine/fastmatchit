@@ -1,4 +1,12 @@
-# fastmatchit 0.1.9 reference manual
+# fastmatchit 0.1.10 reference manual
+
+## Input validation
+
+Use Boolean values for `replace`. Supply finite score vectors, caliper widths and numeric
+caliper variables. Use `None` to omit a caliper. Infinite matrix distances remain available
+for forbidden edges. Sampling weights must be a one-dimensional, finite, nonnegative vector
+with positive mass in each arm. Individual zero weights are permitted. Rows of zero analysis
+weight do not contribute to the outcome regression.
 
 This manual lists every public function and object with its arguments, defaults, return
 values, warnings and errors. `docs/USAGE.md` shows the same functions next to the equivalent

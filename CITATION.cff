@@ -4,7 +4,7 @@ title: "fastmatchit: fast, scalable matching for causal inference in Python"
 authors:
   - family-names: Famutimi
     given-names: Olubusayo Daniel
-version: 0.1.9
+version: 0.1.10
 date-released: 2026-12-21
 # Concept DOI (all versions). Each release's own DOI is on its Zenodo record; a release
 # archived through the GitHub integration cannot contain its own version DOI.
