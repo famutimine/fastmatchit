@@ -1,0 +1,12 @@
+Artifacts used for the 0.1.9 acceptance runs on Windows (21 December 2026)
+
+Candidate archive: git archive of commit 59704dc (branch revision-0.1.9), rev8.zip
+  SHA-256 018f744ba377e49becb2937ee752066d6406a49e5a1c9f19e2a114222a218faf
+  The package code (src/, tests/, pyproject.toml) of this commit is identical to the release.
+Source archive built from it: fastmatchit-0.1.9.tar.gz
+  SHA-256 ad80255fe6f8f26bd130a42d3e02cd362a4533609807ec6924f8d07883f127ef
+Wheel built from it: fastmatchit-0.1.9-py3-none-any.whl
+Environments: Python 3.12.9, one installed from the source archive and one from the wheel
+  (freeze_src.txt, freeze_whl.txt).
+Referee scripts, run unmodified from outside the source tree: Round3-acceptance.py,
+  Round4-acceptance.py, Round5-acceptance.py, coefficients.py, independent.py.
