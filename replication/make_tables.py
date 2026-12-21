@@ -258,6 +258,28 @@ def table6_speed(stored, N):
     ok = one[(one.n == n) & (one.r_status == "ok") & (one.method != "summary")]
     N["SpeedMin"] = ratio(ok.speedup_first.min())
     N["SpeedMax"] = ratio(ok.speedup_first.max())
+    N["SpeedFactor"] = ratio(ok.set_index("method").loc["nearest_exact", "speedup_first"])
+    # steady state at 1,000 and 10,000 units for the methods without a solver
+    sm_ = one[one.n.isin([1000, 10000]) & (one.method.str.startswith("nearest")
+                                            | one.method.isin(["quick", "subclass", "cem"]))]
+    N["SteadySmallMin"] = f"{sm_.speedup_steady.min():.1f}"
+    N["SteadySmallMax"] = f"{sm_.speedup_steady.max():.1f}"
+    # first call after installation, when the compiled kernels are built and cached
+    cs = pd.read_csv(stored / "cold_start" / "cold_start.csv")
+    cs = cs[(cs["mode"] == "empty cache") & ~cs.method.isin(["quick", "subclass", "cem"])]
+    N["ColdKernelMin"] = f"{cs.first_call_seconds.min():.1f}"
+    N["ColdKernelMax"] = f"{cs.first_call_seconds.max():.1f}"
+    modest = ok[ok.method.isin(["nearest_replace", "nearest_caliper", "quick", "subclass", "cem"])]
+    N["SpeedModestMax"] = f"{modest.speedup_first.max():.1f}"
+    # optimal and full matching at 10,000 units, where R finished
+    t = one[one.n == 10000].set_index("method")
+    N["TenKOptPy"] = f"{t.loc['optimal', 'py_first_seconds']:.2f}"
+    N["TenKOptSteady"] = f"{t.loc['optimal', 'py_steady_seconds']:.3f}"
+    N["TenKFullPy"] = f"{t.loc['full', 'py_first_seconds']:.2f}"
+    N["TenKFullSteady"] = f"{t.loc['full', 'py_steady_seconds']:.3f}"
+    rs = t.loc[["optimal_exact_blk", "full_exact_blk", "full_caliper"], "py_first_seconds"]
+    N["TenKRestrMin"] = f"{rs.min():.2f}"
+    N["TenKRestrMax"] = f"{rs.max():.2f}"
     sm = one[(one.n == n) & (one.method == "summary")].iloc[0]
     N["SpeedSummary"] = f"{sm.speedup_first:.2f}"
     mh = one[(one.n == n) & (one.method == "nearest_mahal")].iloc[0]
@@ -462,7 +484,10 @@ def table8_regimes(stored, N):
     N["BaseFull"] = sec(big.loc["baseline_seed1", "full"])
     N["MahalTwenty"] = sec(small.loc["mahal_20_covariates", "nearest_mahal"])
     N["MahalBase"] = sec(small.loc["baseline_seed1", "nearest_mahal"])
-    slow = small.loc[["scarce_controls", "treated_50pct", "poor_overlap"], "nearest_mahal"]
+    N["CEMTwenty"] = sec(big.loc["mahal_20_covariates", "cem"])
+    N["CEMBase"] = sec(big.loc["baseline_seed1", "cem"])
+    slow = small.loc[["scarce_controls", "treated_50pct", "poor_overlap", "tied_scores"], "nearest_mahal"]
+    N["MahalFewTreated"] = sec(small.loc["treated_10pct", "nearest_mahal"])
     N["MahalSlowMin"] = sec(slow.min())
     N["MahalSlowMax"] = sec(slow.max())
     body = "\n".join(rows)

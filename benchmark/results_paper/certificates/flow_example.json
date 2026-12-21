@@ -3,7 +3,7 @@
  "allowance": 3.50000049738e-06,
  "complementary_slackness_error": 1e-08,
  "duality_gap": 3.2000135003162313e-08,
- "fastmatchit_version": "0.1.8",
+ "fastmatchit_version": "0.1.9",
  "flow_cap": 8,
  "graph_edges": 16,
  "largest_distance": 1.0,
