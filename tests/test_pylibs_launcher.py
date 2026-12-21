@@ -49,8 +49,11 @@ def test_failure_classes():
     assert classify("error", "ModuleNotFoundError: polars", "").startswith("failed")
 
 
-@pytest.mark.skipif(not DATA.exists() or not STORED.exists(), reason="benchmark data not available")
+@pytest.mark.skipif(not STORED.exists(), reason="stored results are in the repository archive")
 def test_append_replaces_only_rerun_cells(tmp_path):
+    if not DATA.exists():  # deterministic input, generated as in the replication driver
+        subprocess.run([sys.executable, str(ROOT / "benchmark" / "make_data.py"),
+                        str(DATA.parent), "1000"], check=True, capture_output=True)
     out = tmp_path / "pylibs"
     shutil.copytree(STORED, out)
     read = lambda f: pd.read_csv(f, dtype=str, keep_default_na=False)  # noqa: E731

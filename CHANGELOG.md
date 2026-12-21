@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.9 (2026-12-21)
+
+* `estimate_effect()`: covariates are centered at an observed target unit before the weighted
+  mean of the deviations is removed, so a covariate that is constant in the target group (for
+  example a reversed binary coding, or a constant column) no longer leads to a false
+  nonestimability error.
+* `estimate_effect()` with CR2: the coefficient table no longer reports standard errors when
+  inference on the effect is withheld, and each reported coefficient is checked for variance
+  carried by unobservable directions (`diagnostics["coefficient_lost_variance_shares"]`);
+  `diagnostics["df_upper_bound"]` reports the upper bound used in the df range check.
+* Replication driver: `--tables-only` no longer requests an obsolete stored file; the
+  Python-only part checks every timed call (positive finite times, two steady calls,
+  nonnegative CPU time, matched count, the complete method grid) and writes no summary when a
+  cell fails. New tests run the complete command on a copy of the archive.
+
 ## 0.1.8 (2026-12-20)
 
 * **Fixed: estimability and inference depended on the origin of a covariate.** Shifting a
@@ -40,6 +55,7 @@
 
 | Version | Version DOI |
 |---|---|
+| 0.1.8 | 10.5281/zenodo.25483045 |
 | 0.1.7 | 10.5281/zenodo.25456866 |
 | 0.1.6 | 10.5281/zenodo.25437412 |
 | Concept (all versions) | 10.5281/zenodo.25266189 |

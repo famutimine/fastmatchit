@@ -1,4 +1,4 @@
-# fastmatchit 0.1.8 reference manual
+# fastmatchit 0.1.9 reference manual
 
 This manual lists every public function and object with its arguments, defaults, return
 values, warnings and errors. `docs/USAGE.md` shows the same functions next to the equivalent
@@ -118,18 +118,21 @@ under the identity working model named in `working_model`; `max_leverage`,
 collinear with its interaction or with other columns in a way that leaves the effect
 unidentified; the message names the columns), for a cluster variable with one cluster, no residual
 degrees of freedom, or a treatment collinear with the covariates. Covariates are centered at their
-weighted mean in the target group of the estimand and scaled to unit maximum magnitude before the
-fit, which makes the effect the coefficient of the treatment; estimability is then judged in
-equilibrated coordinates (every weighted design column scaled to unit norm). The decision, the
-estimate, the standard error and the df therefore do not depend on the origin or units of any
-covariate. `coefficients` and `contrast` are reported for the original covariates. `UserWarning` (also stored in `notes`) for fewer than
+weighted mean in the target group of the estimand (measured from an observed target unit, so a
+covariate constant in the target group becomes exactly zero there) and scaled to unit maximum
+magnitude before the fit, which makes the effect the coefficient of the treatment; estimability
+is then judged in equilibrated coordinates (every weighted design column scaled to unit norm):
+the effect is estimable exactly when the contrast is orthogonal to the null space of the
+weighted design. In exact arithmetic the decision, the estimate, the standard error and the df
+do not depend on the origin or nonzero scale of any covariate; in floating point they are
+subject to the numerical tolerances of the rank and support tests. `coefficients` and `contrast` are reported for the original covariates. `UserWarning` (also stored in `notes`) for fewer than
 20 clusters, leverage-one observations, CR2 degrees of freedom below 4, and a negative or zero
 contrast variance. With CR2, when any part of the variance of the estimate (more than 1e-8 of it under the
 identity working model, a numerical tolerance) comes from residuals that the regression fits
 exactly within their subclass (for example a covariate cell with a single treated or control
 unit), the variance of those observations is not identified, and the estimate is returned with
 the standard error, test and interval set to `NaN` and an explanation; the same happens when
-the Satterthwaite df are undefined or outside [1, rank] (there is no fallback to a normal
+the Satterthwaite df are undefined or outside [1, min(G, n - k)] (there is no fallback to a normal
 interval).
 
 ## Other functions
@@ -201,3 +204,20 @@ m = fm.matchit(f, data=lalonde, method="nearest", replace=True, reuse_max=2)
 gm = m.get_matches()                         # one row per use of a control
 m.estimate_effect("re78", data=gm)           # two-way clustering on subclass and id
 ```
+
+### Inference safeguards
+
+Covariates are centered at an observed target unit first and then at the weighted mean of the
+deviations in the target group, so a covariate that is constant in the target group is exactly
+zero there. With exact arithmetic the estimability decision, estimate, standard error and df do
+not depend on the origin or nonzero scale of a covariate; in floating point they are subject to
+the numerical tolerances of the rank and support tests. The CR2 working model is identity.
+`diagnostics["df_upper_bound"]` is min(number of clusters, residual degrees of freedom), an
+upper bound on the rank of the quadratic form, so the df range check is a necessary check only.
+`diagnostics["coefficient_lost_variance_shares"]` gives, for every reported coefficient in the
+original parametrization, the working-model share of its variance carried by directions the
+design cannot observe; a share above 1e-8 withholds that coefficient's standard error (with a
+warning naming it). When inference on the effect is withheld, every CR2 coefficient standard
+error is withheld as well, because a coefficient can be another presentation of the same
+quantity. This is conservative: some coefficient standard errors that could be estimated are
+then not reported. A point estimate without a standard error gives no interval or test.

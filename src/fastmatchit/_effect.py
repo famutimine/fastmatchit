@@ -215,7 +215,7 @@ def _contrast_estimable(c, keep, k, Xw=None, A=None, ref=None, rtol=1e-6):
     return not bad, bad
 
 
-def _cr2(X, w, resid, codes, G, c, return_p=False):
+def _cr2(X, w, resid, codes, G, c, return_p=False, coefficient_map=None):
     """Bias-reduced cluster-robust variance (CR2; Bell and McCaffrey 2002) for a weighted
     least squares fit with analysis weights w, with an identity working variance (the
     weights are not treated as inverse variances), and the Satterthwaite degrees of freedom
@@ -245,6 +245,11 @@ def _cr2(X, w, resid, codes, G, c, return_p=False):
     beta = np.zeros((k, G))
     d = np.zeros(G)
     lost = hh = max_lev = 0.0
+    if coefficient_map is not None:
+        # Each reported coefficient is a contrast in the fitted basis.
+        transforms = M @ coefficient_map.T
+        total_coef = np.einsum("ij,ij->i", coefficient_map @ MQM, coefficient_map)
+        lost_coef = np.zeros(len(coefficient_map))
     pvec = np.zeros(n) if return_p else None
     for ng in np.unique(sizes):
         if ng == 0:
@@ -271,7 +276,16 @@ def _cr2(X, w, resid, codes, G, c, return_p=False):
         # expected CR2 variance misses |(I - P_g) h_g|^2; measure that part
         coef = np.einsum("mji,mj->mi", U, hg)
         keep_ev = lam > tiny
-        lost += float((hg ** 2).sum() - (coef[keep_ev] ** 2).sum())
+        lost += float(np.sum(coef[~keep_ev] ** 2))
+        if coefficient_map is not None and not keep_ev.all():
+            # Sum projections on unsupported eigenvectors, in bounded batches.
+            blocks, cols = np.nonzero(~keep_ev)
+            step = max(1, min(4096, 1000000 // (ng * k)))
+            for start in range(0, len(blocks), step):
+                b = blocks[start:start + step]
+                j = cols[start:start + step]
+                null_scores = np.einsum("ij,ijk->ik", U[b, :, j] * wg[b], Xg[b])
+                lost_coef += np.sum((null_scores @ transforms) ** 2, axis=0)
         hh += float((hg ** 2).sum())
         max_lev = max(max_lev, float((wg * np.einsum("mik,mik->mi", Zg, Zg)).max()))
         pg = np.einsum("mij,mj->mi", Ag, hg)
@@ -284,6 +298,9 @@ def _cr2(X, w, resid, codes, G, c, return_p=False):
     diag = {"cr2_lost_variance_share": max(0.0, float(lost / hh)) if hh > 0 else 0.0,
             "max_leverage": float(max_lev), "smallest_cluster": int(sizes[sizes > 0].min()),
             "_rank": int(min(G, n - k))}
+    if coefficient_map is not None:
+        diag["_coef_share"] = np.divide(lost_coef, total_coef, out=np.full_like(lost_coef, np.inf),
+                                        where=np.isfinite(total_coef) & (total_coef > 0))
     # Gram matrix of the contrast's quadratic form: D + L'KL with L = [alpha; beta]
     L = np.vstack([alpha, beta])
     K = np.block([[MQM, -M], [-M, np.zeros((k, k))]])
@@ -414,9 +431,13 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         a numerical tolerance of 1e-8 of it under the identity working model), the estimate
         is returned without standard error or interval, with an explanation, and
         ``result.diagnostics`` gives the working-model share. Degrees of freedom below 4 give
-        a warning; df outside [1, rank] withhold inference. Covariates are centered at their
-        weighted mean in the target group and scaled before the fit, so the results do not
-        depend on the origin or units of any covariate.
+        a warning; df outside [1, min(G, n - k)] (an upper bound on the rank) withhold
+        inference. With CR2, coefficient standard errors are withheld for coefficients whose
+        own variance has such an unidentified part, and all of them when inference on the
+        effect is withheld. Covariates are centered at their weighted mean in the target
+        group (measured from an observed target unit) and scaled before the fit, so in exact
+        arithmetic the results do not depend on the origin, scale or coding direction of any
+        covariate.
     cluster : str or list of str, optional
         Cluster variable(s) when ``vcov="cluster"``. Defaults to ``"subclass"``.
     interaction : bool
@@ -486,8 +507,13 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
     # enters the arithmetic).
     k0 = Xc.shape[1]
     if k0:
-        mu = wt @ Xc[target]
-        Xc = Xc - mu
+        # Subtract an observed target first so a constant target column is
+        # exactly zero even when floating-point weights do not sum to one.
+        anchor = Xc[np.argmax(target)].copy()
+        Xc = Xc - anchor
+        delta = wt @ Xc[target]
+        Xc -= delta
+        mu = anchor + delta
         sx = np.abs(Xc).max(axis=0)
         sx[~(sx > 0)] = 1.0
         Xc /= sx
@@ -605,11 +631,16 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         if n <= X.shape[1]:
             raise ValueError(f"no residual degrees of freedom: {n} rows for {X.shape[1]} "
                              "coefficients; use fewer covariates or interaction=False")
-        V, df_t, diagnostics = _cr2(X, w, resid, np.asarray(codes), len(uniq), cvec)
+        V, df_t, diagnostics = _cr2(X, w, resid, np.asarray(codes), len(uniq), cvec,
+                                       coefficient_map=Lmap)
         diagnostics["df"] = df_t
         diagnostics["working_model"] = "identity working covariance (CR2 default)"
         share = diagnostics["cr2_lost_variance_share"]
         rank_q = diagnostics.pop("_rank")
+        diagnostics["df_upper_bound"] = rank_q
+        shares = diagnostics.pop("_coef_share")
+        diagnostics["coefficient_lost_variance_shares"] = dict(zip(names, shares.tolist()))
+        unsupported = (~np.isfinite(shares)) | (shares > CR2_UNSUPPORTED_TOL)
         if share > CR2_UNSUPPORTED_TOL:
             inference_ok = False
             notes.append(
@@ -655,6 +686,9 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
         se = np.nan
     else:
         se = float(np.sqrt(var)) if inference_ok else np.nan
+    if vcov == "CR2" and inference_ok and unsupported.any():
+        notes.append("CR2 standard errors unavailable for unsupported coefficients: " +
+                     ", ".join(str(name) for name, bad in zip(names, unsupported) if bad))
     for t in notes:
         warnings.warn(t, UserWarning, stacklevel=2)
     ok_se = np.isfinite(se) and se > 0
@@ -673,6 +707,11 @@ def estimate_effect(m, outcome, covariates=None, estimand=None, data=None, vcov=
     V_o = Lmap @ V @ Lmap.T
     c_o = np.linalg.solve(Lmap.T, cvec)
     bse = np.sqrt(np.clip(np.diag(V_o), 0, None))
+    if vcov == "CR2":
+        bse[unsupported | ~np.isfinite(bse) | (bse <= 0)] = np.nan
+        if not inference_ok or not ok_se:
+            # A coefficient may be another presentation of the rejected effect.
+            bse[:] = np.nan
     coef = pd.DataFrame({"estimate": beta_o, "std_error": bse}, index=names)
 
     return EffectResult(estimate=est, std_error=se, statistic=float(z), p_value=pval,
