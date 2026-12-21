@@ -267,6 +267,16 @@ def table6_speed(stored, N):
     N["MahalAllCPURatio"] = f"{mhm.py_cpu_ratio:.1f}"
     bk = mt[(mt.n == n) & (mt.method == "nearest_mahal_exact_blk")].iloc[0]
     N["MahalBlkAllCPU"] = sec(bk.py_first_seconds)
+    N["MahalBlkOneThread"] = sec(one[(one.n == n) & (one.method == "nearest_mahal_exact_blk")]
+                                 .iloc[0].py_first_seconds)
+    # change of the first call with all logical CPUs relative to one thread, at the largest size
+    f1 = one[one.n == n].set_index("method").py_first_seconds
+    fm_ = mt[mt.n == n].set_index("method").py_first_seconds
+    chg = (fm_ / f1 - 1).dropna() * 100
+    N["MTReplaceFaster"] = f"{-chg['nearest_replace']:.1f}"
+    rest = chg.drop(["nearest_mahal", "nearest_mahal_exact_blk", "nearest_replace"]).abs()
+    N["MTOtherMax"] = f"{rest.max():.1f}"
+    N["MTOtherMaxMethod"] = NAMES[rest.idxmax()].lower()
     N["MaxCPURatio"] = f"{one.py_cpu_ratio.max():.2f}"
     pmax = one.loc[one.py_cpu_ratio.idxmax()]
     N["MaxCPURatioPySeconds"] = f"{pmax.py_first_seconds:.3f}"
@@ -308,7 +318,8 @@ def table6_speed(stored, N):
     # interval: the nine pairings of three processes per program are dependent)
     long_ = sp[sp.python_first_median >= 0.1]
     spread = np.maximum(long_.ratio_max / long_.ratio_median, long_.ratio_median / long_.ratio_min)
-    N["SpeedSpread"] = f"{spread.max():.2f}"
+    # rounded up, so that the quoted value is an upper bound
+    N["SpeedSpread"] = f"{np.ceil(spread.max() * 100 - 1e-9) / 100:.2f}"
     N["SpeedSpreadCells"] = len(long_)
     # first calls at 1,000 units, where the comparison depends on the method
     s1 = one[one.n == 1000].set_index("method")
@@ -520,7 +531,7 @@ def table9_pylibs(stored, N):
         rows.append("\\addlinespace")
     rows = rows[:-1]
     pp = stored / "pylibs" / "per_process.csv"
-    pp = stored / "pylibs" / "per_process.csv"
+    N["NoExitRecords"] = int((pd.read_csv(pp, dtype=str, keep_default_na=False).exit_code == "").sum())
     vers = ", ".join(f"\\pkg{{{k}}}~{env[k]}" for k, _ in LIBS
                      if env.get(k) and "not installed" not in str(env[k]))
     N["PylibsVersions"] = vers
