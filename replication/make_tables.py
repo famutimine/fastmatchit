@@ -432,6 +432,9 @@ def table7_big(stored, N):
     N["BigEffectVcov"] = str(ee.get("effect_vcov", "cluster"))
     N["BigEffectSeconds"] = f"{ee.extra_seconds:.0f}"
     N["BigFullSeconds"] = f"{d[d.method == 'full'].match_seconds.iloc[0]:.0f}"
+    ps = d[~d.method.isin(["exact", "cem", "full", "summary", "estimate_effect"])].match_seconds
+    N["BigScoreMin"] = f"{ps.min():.0f}"
+    N["BigScoreMax"] = f"{ps.max():.0f}"
     N["BigSummarySeconds"] = f"{d[d.method == 'summary'].extra_seconds.iloc[0]:.0f}"
     body = "\n".join(rows)
     return rf"""\begin{{table}}[t!]
