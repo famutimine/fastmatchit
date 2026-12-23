@@ -1,0 +1,37 @@
+\begin{table}[t!]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llrrrr}
+\toprule
+Design & Package & Median (s) & Range (s) & Peak (GiB) & Max.\ $|\text{SMD}|$ \\
+\midrule
+Nearest 1:1 & \pkg{fastmatchit} & 89.4 & 88.9--89.9 & 5.4 & 0.001 \\
+ & \pkg{match-stream} & 203.6 & 203.1--204.2 & 6.0 & 0.001 \\
+\addlinespace[3pt]
+Caliper 0.1 & \pkg{fastmatchit} & 88.4 & 83.1--89.3 & 5.4 & 0.001 \\
+ & \pkg{match-stream} & 205.8 & 201.3--208.1 & 6.0 & 0.001 \\
+\addlinespace[3pt]
+Two controls & \pkg{fastmatchit} & 91.5 & 85.9--91.9 & 5.4 & 0.008 \\
+ & \pkg{match-stream} & 205.7 & 199.6--209.3 & 6.0 & 0.008 \\
+\addlinespace[3pt]
+Replacement & \pkg{fastmatchit} & 88.9 & 82.5--89.5 & 5.3 & 0.002 \\
+ & \pkg{match-stream} & 203.4 & 197.0--205.8 & 6.0 & 0.002 \\
+\addlinespace[3pt]
+Exact strata & \pkg{fastmatchit} & 91.8 & 86.2--95.0 & 5.4 & 0.002 \\
+ & \pkg{match-stream} & 207.8 & 200.1--208.9 & 6.0 & 0.002 \\
+\addlinespace[3pt]
+Mahalanobis & \pkg{fastmatchit} & 135.0 & 134.2--135.8 & 7.5 & 0.249 \\
+ & \pkg{match-stream} & 256.4 & 250.4--259.1 & 8.4 & 0.249 \\
+\addlinespace[3pt]
+Coarsened exact & \pkg{fastmatchit} & 11.7 & 10.3--12.0 & 4.3 & 0.114 \\
+ & \pkg{match-stream} & 17.8 & 15.3--17.9 & 6.0 & 0.114 \\
+\bottomrule
+\end{tabular}
+\caption{\label{tab:head}Matching 2 million treated units to 20 million controls on one
+thread. We report medians and ranges over three fresh processes, from a prepared
+frame through extraction of unit weights. GiB is the largest process working set through
+extraction, including input preparation. SMD is the median of the largest absolute
+standardized mean difference over the original covariates and all factor indicators,
+using the original treated standard deviations.}
+\end{table}

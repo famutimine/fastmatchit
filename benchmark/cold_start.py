@@ -4,7 +4,7 @@ Numba compiles the matching kernels the first time they run and stores them in a
 disk, so the first call after installation is slower than later ones. For each method this
 script starts a fresh Python process twice:
 
-  * "empty cache": the Numba cache of fastmatchit is deleted first (first use after install);
+  * "empty cache": a new private Numba cache is used (first use after install);
   * "cached": the cache written by the previous run is used (every later session).
 
 In each process it times `import fastmatchit` and the first `matchit()` call on 1,000 units.
@@ -13,6 +13,7 @@ Usage: python benchmark/cold_start.py [--threads N]
 Writes benchmark/results_cold/cold_start.csv and cold_start.md.
 """
 import argparse
+import tempfile
 import json
 import pathlib
 import subprocess
@@ -53,12 +54,6 @@ print(json.dumps(dict(import_seconds=t_import, first_call_seconds=t_first,
 """
 
 
-def numba_cache_files():
-    import fastmatchit
-    pkg = pathlib.Path(fastmatchit.__file__).parent
-    return [f for f in pkg.rglob("*") if f.suffix in (".nbi", ".nbc")]
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--threads", type=int, default=0)
@@ -69,20 +64,19 @@ def main():
     OUT.mkdir(exist_ok=True)
     rows = []
     for key in SPEC["methods"]:
-        for mode in ("empty cache", "cached"):
-            if mode == "empty cache":
-                for f in numba_cache_files():
-                    f.unlink()
-            r = subprocess.run([sys.executable, "-c", CHILD, str(HERE), str(HERE / "methods.json"), key],
-                               capture_output=True, text=True, env=env)
-            if r.returncode != 0:
-                print(key, mode, "failed:", r.stderr.strip().splitlines()[-1:])
-                continue
-            res = json.loads(r.stdout.strip().splitlines()[-1])
-            rows.append(dict(method=key, mode=mode, **res))
-            print(f"{key:16s} {mode:12s} import {res['import_seconds']:6.2f} s  "
-                  f"first call {res['first_call_seconds']:6.2f} s  "
-                  f"second call {res['second_call_seconds']:6.3f} s", flush=True)
+        with tempfile.TemporaryDirectory(prefix="fastmatchit_cache_") as cache:
+            env["NUMBA_CACHE_DIR"] = cache
+            for mode in ("empty cache", "cached"):
+                r = subprocess.run([sys.executable, "-c", CHILD, str(HERE), str(HERE / "methods.json"), key],
+                                   capture_output=True, text=True, env=env)
+                if r.returncode != 0:
+                    print(key, mode, "failed:", r.stderr.strip().splitlines()[-1:])
+                    continue
+                res = json.loads(r.stdout.strip().splitlines()[-1])
+                rows.append(dict(method=key, mode=mode, **res))
+                print(f"{key:16s} {mode:12s} import {res['import_seconds']:6.2f} s  "
+                      f"first call {res['first_call_seconds']:6.2f} s  "
+                      f"second call {res['second_call_seconds']:6.3f} s", flush=True)
     df = pd.DataFrame(rows)
     df.to_csv(OUT / "cold_start.csv", index=False, lineterminator="\n")
     lines = ["# fastmatchit start-up cost (1,000 units)", "",

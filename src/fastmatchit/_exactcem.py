@@ -70,9 +70,26 @@ def _nclass_scott(x):
     return 1
 
 
-def cem_strata(treat, X: pd.DataFrame, cutpoints="sturges", grouping=None):
+def _numeric_ranges(frame):
+    """Validate large float columns in cache-sized blocks, retaining extrema.
+
+    The API checks results in formula order to preserve the first error.
+    NumPy minimum and maximum propagate NaN even across block boundaries.
+    """
+    cols = {c: frame[c].to_numpy() for c in frame.columns
+            if frame[c].dtype == np.dtype("float64")}
+    ranges = {c: (np.inf, -np.inf) for c in cols}
+    for lo in range(0, len(frame), 8192):
+        for c, v in cols.items():
+            part = v[lo:lo + 8192]
+            low, high = ranges[c]
+            ranges[c] = np.minimum(low, part.min()), np.maximum(high, part.max())
+    return ranges
+
+
+def cem_strata(treat, X: pd.DataFrame, cutpoints="sturges", grouping=None, ranges=None):
     """Coarsen and exact-match; returns stratum index (-1 = unmatched)."""
-    X = X.copy()
+    X = X.copy(deep=False)
     for c in X.columns:
         if isinstance(X[c].dtype, pd.CategoricalDtype) and X[c].cat.ordered:
             X[c] = X[c].cat.codes
@@ -110,8 +127,20 @@ def cem_strata(treat, X: pd.DataFrame, cutpoints="sturges", grouping=None):
         is_num.pop(c, None)
     if X.shape[1] == 0:
         return np.zeros(len(treat), np.int64)
+    ranges = {} if ranges is None else ranges
+    digits = []
     for c in X.columns:
         if not is_num.get(c, False):
+            codes, levels = pd.factorize(X[c], sort=True)
+            # Reserve a distinct, lowest digit for the missing-value sentinel.
+            if np.any(codes < 0):
+                codes += 1
+                radix = len(levels) + 1
+            else:
+                radix = len(levels)
+            dtype = np.min_scalar_type(max(0, radix - 1))
+            digits.append((codes.astype(dtype, copy=False), None, radix))
+            del codes
             continue
         x = np.asarray(X[c], float)
         bins = cutpoints.get(c, "sturges")
@@ -124,17 +153,66 @@ def cem_strata(treat, X: pd.DataFrame, cutpoints="sturges", grouping=None):
                 bins = {"sturges": _nclass_sturges, "fd": _nclass_fd, "scott": _nclass_scott}[b](x)
         if np.isscalar(bins):
             k = int(bins)
-            breaks = np.linspace(x.min(), x.max(), k + 1)
+            low, high = ranges[c] if c in ranges else (x.min(), x.max())
+            breaks = np.linspace(low, high, k + 1)
             breaks[0], breaks[-1] = -np.inf, np.inf
         else:
             breaks = np.r_[-np.inf, np.unique(np.asarray(bins, float)), np.inf]
-        X[c] = np.searchsorted(breaks, x, side="right")
-    codes = _exactify(X)
-    cc = _common_strata(codes, treat)
-    if len(cc) == 0:
+        # Reuse float columns where possible. Materialize bin numbers for a
+        # small row block, preserving searchsorted's right boundary rule.
+        # Legacy fractional counts can truncate to zero. Their sole edge
+        # makes the column constant. A zero radix would erase the prefix.
+        digits.append((x, breaks, max(1, len(breaks) - 1)))
+
+    codes, size = _joint_codes(digits, len(treat))
+    both = np.bincount(codes[treat == 1], minlength=size) > 0
+    both &= np.bincount(codes[treat == 0], minlength=size) > 0
+    if not both.any():
         raise ValueError("no units were matched; try coarsening the variables further or decrease the number of variables to match on")
-    pos = np.clip(np.searchsorted(cc, codes), 0, len(cc) - 1)
-    return np.where(cc[pos] == codes, pos, -1).astype(np.int64)
+    labels = np.cumsum(both, dtype=np.int64) - 1
+    labels[~both] = -1
+    return labels[codes]
+
+
+def _joint_codes(digits, n):
+    """Lexicographic CEM codes without sorting every intermediate prefix."""
+    key = np.zeros(n, dtype=np.int64)
+    capacity = 1 << 63
+    start = 0
+    width = 1
+    while start < len(digits):
+        end = start
+        while end < len(digits):
+            radix = int(digits[end][2])
+            if width * radix > capacity:
+                break
+            width *= radix
+            end += 1
+        if end == start:
+            raise OverflowError("CEM stratum cardinality exceeds int64 capacity")
+        batch = digits[start:end]
+        for lo in range(0, n, 8192):
+            block = key[lo:lo + 8192]
+            for x, edges, radix in batch:
+                v = x[lo:lo + 8192]
+                block *= radix
+                if edges is None:
+                    block += v
+                elif len(edges) <= 5 and not np.isnan(edges).any():
+                    # For a few bins use comparisons on contiguous blocks.
+                    # Inputs are finite by the public API's validation.
+                    for edge in edges[1:-1]:
+                        block += v >= edge
+                else:
+                    block += np.searchsorted(edges[1:-1], v, side="right")
+        # Compress only when the next digit could overflow, or at the end.
+        # Sorted compression preserves the prefix order and hence labels.
+        key, levels = pd.factorize(key, sort=True)
+        key = key.astype(np.int64, copy=False)
+        width = len(levels)
+        del levels
+        start = end
+    return key, width
 
 
 def _pairwise(A, B, method, p=2):
@@ -153,7 +231,8 @@ def matchit2cem(ctx):
     if ctx.covs.shape[1] == 0:
         raise ValueError("covariates must be specified in the input formula to use coarsened exact matching")
     kw = ctx.kwargs
-    strat = cem_strata(ctx.treat, ctx.covs, kw.get("cutpoints", "sturges"), kw.get("grouping"))
+    strat = cem_strata(ctx.treat, ctx.covs, kw.get("cutpoints", "sturges"), kw.get("grouping"),
+                       getattr(ctx, "cem_ranges", None))
     if not kw.get("k2k", False):
         w = weights_from_subclass(strat, ctx.treat, est, ctx.s_weights)
         return dict(subclass=strat, weights=w)

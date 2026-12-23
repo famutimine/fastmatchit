@@ -2,12 +2,11 @@
 
 [![PyPI](https://img.shields.io/pypi/v/fastmatchit)](https://pypi.org/project/fastmatchit/) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25266189.svg)](https://doi.org/10.5281/zenodo.25266189)
 
-A Python port of R's **MatchIt**, built to scale. It covers every matching method,
-every distance option, and all balance summaries, plots and matched-data helpers, and it
-runs on millions of rows. Against MatchIt 4.8.2, 181 of 250 validation configurations gave
-identical results; the others are documented case by case (ties broken differently, solutions
-of lower or equal total distance, shared errors and a few unresolved differences) in the
-validation ledger and the accompanying paper.
+Python matching for observational studies, based on R's **MatchIt**. The package
+includes balance diagnostics, matched-data helpers and estimation of treatment
+effects. Agreement with MatchIt depends on the design and the platform. The
+validation summary below distinguishes agreement in individual matches from
+agreement in objective values and aggregate statistics.
 
 ```python
 import fastmatchit as fm
@@ -23,29 +22,6 @@ md = m.match_data()                   # match.data()
 gm = m.get_matches()                  # get_matches()
 m.estimate_effect("re78")             # lm() + sandwich + avg_comparisons(), built in
 ```
-
-## Motivation
-
-Matching is a standard way to build comparable treated and control groups in observational
-studies, and R's MatchIt (Ho, Imai, King and Stuart 2011) is the implementation most applied work
-relies on. Much of that work now happens in Python, on electronic health records, insurance claims
-and registries with millions of patients. Three gaps motivated fastmatchit:
-
-1. **Results that agree with R.** A matched sample should not depend on the language used to
-   build it. Existing Python libraries cover parts of MatchIt. On the benchmark data, for basic
-   nearest neighbor matching with the same settings, four of the six other packages tested
-   (cohortmatch, psmpy, pysmatch and causalml) returned different matched samples than R, while
-   pymatchit-causal and match-stream reproduced R's weights. fastmatchit follows MatchIt's
-   algorithms, defaults and tie rules, and covers optimal and full matching as well.
-2. **Scale.** In the first comparison (December 2026), none of the five other packages tested
-   then (pymatchit-causal, cohortmatch, psmpy, pysmatch and causalml) finished 1:1 nearest
-   neighbor matching without replacement at 1,000,000 units: each ran out of memory or hit the
-   time limit. fastmatchit took about 2 seconds and returned R's weights. match-stream, added
-   later, was compared up to 100,000 units only. R MatchIt itself needs
-   minutes to hours for several methods at that size, and its optimal and full matching ran out
-   of memory at 100,000 units.
-3. **One workflow.** Moving data to R and back adds steps, copies of sensitive data and room for
-   error. fastmatchit keeps matching, balance checks, plots and effect estimation in Python.
 
 ## Install
 
@@ -108,77 +84,44 @@ classifies every comparison in a [case ledger](https://github.com/famutimine/fas
 
 | Category | Windows 11 | Linux |
 |---|---|---|
-| Identical pairs or subclasses, weights and balance table | 181 | 184 |
+| Identical pairs or subclasses, weights and balance table | 182 | 184 |
 | Equal weights and balance, other pairs | 5 | 4 |
-| Nearest neighbor: verified tie at the first divergent unit | 4 | 2 |
+| Nearest neighbor: tie at the first divergent unit, including one separate R check on Linux | 4 | 3 |
 | Optimal and full: lower total distance than optmatch (which rounds distances) | 34 | 34 |
 | Optimal and full: equal total distance | 10 | 10 |
 | Different retention (GGI, full matching with `max_controls`) | 1 | 1 |
 | Both packages stop with the same error | 7 | 7 |
-| Unresolved (quick: scclust's tie order; k:k CEM on GGI; Cauchit link on GGI) | 8 | 8 |
+| Replayed ties (six generalized full matches and one k:k CEM) | 7 | 7 |
 
-Genetic matching (balance over seeds) and cardinality matching (same optimal sizes) are compared
+The replay checks both designs. Tied choices can produce different weights and outcome contrasts. The Cauchit fit on GGI agrees on pairs and weights but has a separating indicator. See tests/validation/README.md for details.
+
+Genetic matching (balance over seeds) and cardinality matching (equal sample sizes in eight feasible comparisons) are compared
 separately, and `estimate_effect()` agrees with `lm()` + `marginaleffects::avg_comparisons()` +
-`sandwich` to 1e-11, and its default CR2 standard errors with `clubSandwich`, on identical
-matched sets. For optimal and full matching an LP dual bound certifies the returned cost to
-within a reported additive tolerance; the status and bound of every solve are in
+`sandwich` and its default CR2 standard errors with `clubSandwich` to relative tolerance 2e-6 on identical
+matched sets. For supported optimal and full matching paths, inspect the solver status and any reported additive bound in
 `m.solver_info`.
 
 To repeat all checks against the saved R reference results (no R needed), clone the
 [GitHub repository](https://github.com/famutimine/fastmatchit) and run `pytest tests/`.
 
-## Speed
+## Performance and reproducibility
 
-Measured on a desktop PC (AMD Ryzen 5 5600G, 6 cores and 12 threads, 16 GiB RAM, Windows 11)
-with Python 3.12.9 and R 4.6.1 (MatchIt 4.8.2, optmatch 0.10.8), fastmatchit 0.1.9. Both programs were timed in fresh processes, one thread each
-(R uses CRAN's reference BLAS); times are the first call of `matchit()` in a new process, after
-import, including propensity score estimation. fastmatchit times are medians of three processes;
-R times above 100,000 units come from one process. The paper's Table 6 and
-`benchmark/results_paper` give every measurement, including steady-state calls and runs with all
-threads.
+Version 0.1.11 processes coarsened exact matching keys in blocks. Before
+the integer key can overflow, the algorithm replaces distinct prefixes
+with their sorted ranks. The tests cover cutpoint boundaries, extreme
+combinations of bin counts and subclass ordering.
 
-1,000,000 units (280,132 treated, 719,868 control):
-
-| Method | fastmatchit | R MatchIt | Speedup | Agreement |
-|---|---|---|---|---|
-| nearest | 2.1 s | 42 s | 20x | identical weights |
-| nearest, caliper 0.1 | 2.1 s | 8.7 s | 4.2x | identical weights |
-| nearest, 2:1 | 2.4 s | 675 s | 280x | identical weights |
-| nearest, with replacement | 1.9 s | 3.8 s | 2.0x | identical weights |
-| nearest, exact on a factor | 2.2 s | 205 s | 93x | identical weights |
-| nearest, Mahalanobis | 155 s | not finished within 3 hours |  |  |
-| nearest, Mahalanobis within 200 blocks | 11 s | 51 s | 4.5x | identical weights |
-| optimal pair | 3.0 s | out of memory at 100,000 |  |  |
-| full | 8.0 s | out of memory at 100,000 |  |  |
-| quick | 2.1 s | 9.7 s | 4.6x | identical weights |
-| subclass | 1.5 s | 4.2 s | 2.9x | identical weights |
-| cem | 0.5 s | 1.3 s | 2.8x | identical weights |
-| `summary()` | 5.1 s | 6.5 s | 1.3x | identical weights |
-
-Where R finished, the weights were identical. At 1,000 units the comparison depends on the
-method: R's first call is faster for nearest neighbor matching (about 0.11 s against 0.31 s, most
-of it loading fastmatchit's cached compiled kernels), and fastmatchit is faster for optimal, full,
-subclassification and coarsened exact matching. Importing fastmatchit takes about 2 s, and the
-very first call after installation compiles and caches its kernels (3 to 7 s).
-
-### 22 million units
-
-fastmatchit alone on 2,000,000 treated and 20,000,000 control units with 20 covariates, all
-threads, one run per method: 4 seconds (exact matching) to about 5 minutes (full matching and
-`summary()`), with a sampled peak memory of about 8.4 GiB; most of the time of the propensity
-score methods is the logistic regression on 22 million rows. `estimate_effect()` after nearest
-neighbor matching gave 1.9996 (CR2 standard error 0.0010) against a simulated effect of 2. The
-paper's Table 7 lists every configuration.
-
-The kit that reproduces these results (fixed seeds, data checksums, package versions) is in the
-[benchmark folder of the GitHub repository](https://github.com/famutimine/fastmatchit/tree/main/benchmark).
+The repository includes the validation ledgers and benchmark records.
+See [the experiment guide](benchmark/REPRODUCE.md) for measurement
+boundaries, hardware requirements and reproducible commands. Runtime and
+peak memory depend on the design, available memory and thread settings.
 
 ## Notes
 
 - `genetic` runs one full match per candidate. Cost ~ `pop_size x generations x
   (one match)`, so lower `pop_size` for very large data.
-- `cardinality` is a MILP. It's exact, but solve time grows quickly with n; use `time=`
-  to cap it.
+- `cardinality` is a MILP. Use `time=` to cap solver time. Check the status and gap before
+  interpreting a feasible incumbent as an optimum.
 - Constrained full matching (`min_controls`, `max_controls`, `omit_fraction`) and
   variable-ratio optimal matching use an LP solver (HiGHS). They report a Lagrangian lower bound
   and are slower than the unconstrained paths at millions of rows.

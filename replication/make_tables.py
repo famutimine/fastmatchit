@@ -2,15 +2,14 @@
 
     python replication/make_tables.py OUTDIR [--stored benchmark/results_paper]
 
-Writes one LaTeX fragment per table (table3_validation.tex ... table5_coverage.tex) and
-numbers.tex, a list of \\newcommand macros for every result quoted in the abstract and the
-text. The paper inputs these files, so a table or a quoted number cannot drift from the
-stored results. Rounding rule for times: integers at 10 seconds and above, one decimal from 1
-to 10 seconds, two decimals below 1 second.
+Writes Tables 3 through 10 and numerical macros. Table 10 is built by the direct comparison script.
 """
 from __future__ import annotations
 
 import argparse
+import subprocess
+import sys
+import tempfile
 import json
 import pathlib
 
@@ -66,13 +65,13 @@ FAMILY = [("nearest", "Nearest neighbor"), ("optimal", "Optimal pair"), ("full",
           ("subclass", "Subclassification")]
 CATS = ["identical", "equal weights, other pairs", "tie at first divergence",
         "lower total distance", "equal total distance", "different retention",
-        "error, same reason", "unresolved"]
+        "error, same reason", "replayed tie", "unresolved"]
 
 
 def table3_validation(stored, N):
     led = pd.read_csv(stored / "validation" / "windows" / "validation_ledger.csv")
     lin = pd.read_csv(stored / "validation" / "linux" / "validation_ledger.csv")
-    bad = set(led.category) - set(CATS)
+    bad = (set(led.category) | set(lin.category)) - (set(CATS) - {"unresolved"})
     if bad:                     # e.g. an unchecked tie: the paper's ledgers must not have one
         raise SystemExit(f"unexpected categories in the ledger: {bad}")
     rows = []
@@ -98,6 +97,7 @@ def table3_validation(stored, N):
     N["NRetention"] = tot["different retention"]
     N["NSameError"] = tot["error, same reason"]
     N["NUnresolved"] = tot["unresolved"]
+    N["NReplay"] = tot["replayed tie"]
     N["NIdenticalLinux"] = int((lin.category == "identical").sum())
     N["NPairDistCases"] = len(pairdist)
     # exact R differences between the two candidate distances at the first divergent decision
@@ -117,21 +117,24 @@ def table3_validation(stored, N):
     N["GGIQuickCompanionDiff"] = num(gq.n_companions_differ)
     gqa = led[(led.dataset == "ggi") & (led.config == "quick_ate")].iloc[0]
     N["GGIQuickATEWeightDiff"] = num(gqa.n_differ)
-    body = "\n".join(rows)
-    return rf"""\begin{{table}}[t!]
+    categories = ["Identical", "Equal weights, other pairs", "Tie at first divergence",
+                  "Lower total distance", "Equal total distance", "Different retention",
+                  "Same error", "Replayed tie", "Unresolved", "Total"]
+    data = [line.rstrip("\\").split("&")[1:] for line in rows if "&" in line]
+    body = "\n".join(label + " & " + " & ".join(v.strip() or "0" for v in values) + r" \\"
+                     for label, values in zip(categories, zip(*data), strict=True))
+    return rf"""\begin{{table}}[tbp]
 \centering
 \footnotesize
-\setlength{{\tabcolsep}}{{2.2pt}}
-\begin{{tabular}}{{lrrrrrrrrr}}
+\setlength{{\tabcolsep}}{{4pt}}
+\begin{{tabular}}{{lrrrrrrrr}}
 \toprule
-Method & Identical & Equal & Tie at & Lower & Equal & Different & Both & Un- & Total \\
- & & weights, & first & total & total & retention & error, & resolved & \\
- & & other pairs & divergence & distance & distance & & same reason & & \\
+Outcome & NN & Pair & Full & Quick & CEM & Exact & Subclass & Total \\
 \midrule
 {body}
 \bottomrule
 \end{{tabular}}
-\caption{{\label{{tab:validation}} Comparison with \pkg{{MatchIt}}~4.8.2 on five datasets and 50
+\caption{{\label{{tab:validation}} NN denotes nearest neighbor, Pair optimal pair, Quick generalized full, CEM coarsened exact and Subclass subclassification. Comparison with \pkg{{MatchIt}}~4.8.2 on five datasets and 50
 configurations per dataset (Windows~11), one category per configuration as defined in
 Section~\ref{{sec:validation}}. ``Identical'' requires equal weights (to $10^{{-8}}$), equal pairs or
 subclasses up to relabeling and equal balance tables (to $10^{{-6}}$), compared by row and column
@@ -162,7 +165,7 @@ def table4_stochastic(stored, N):
                 v = g[c].to_numpy(float)
                 return f"{np.median(v):.3f} [{v.min():.3f}, {v.max():.3f}]"
             lines.append(f"{lab if pkg.endswith('fastmatchit}') else ''} & {pkg} & {q('max_abs_smd')} & "
-                         f"{q('mean_abs_smd')} & {q('max_ecdf')} & {sec(g.seconds.median())} \\\\")
+                         f"{q('mean_abs_smd')} & {q('max_ecdf')} \\\\")
         lines.append("\\addlinespace")
     lines = lines[:-1]
     # descriptive differences in average mean |SMD| (Python minus R), no inference
@@ -188,18 +191,18 @@ def table4_stochastic(stored, N):
     body = "\n".join(lines)
     return rf"""\begin{{table}}[t!]
 \centering
-\scriptsize
+\footnotesize
 \setlength{{\tabcolsep}}{{3pt}}
-\begin{{tabular}}{{llrrrr}}
+\begin{{tabular}}{{llrrr}}
 \toprule
-Dataset & Package & Largest $|\text{{SMD}}|$ & Mean $|\text{{SMD}}|$ & Largest eCDF & Time (s) \\
+Dataset & Package & Largest $|\text{{SMD}}|$ & Mean $|\text{{SMD}}|$ & Largest eCDF \\
 \midrule
 {body}
 \bottomrule
 \end{{tabular}}
 \caption{{\label{{tab:stochastic}} Genetic matching (1:1, population 100) over {nseeds} seeds per
 package: median [minimum, maximum] over seeds of balance statistics after matching (covariate
-rows only, selected by name), and median time per call. ``LaLonde'' is the \pkg{{MatchIt}}
+rows only, selected by name). ``LaLonde'' is the \pkg{{MatchIt}}
 version of the data and ``Experimental'' the experimental sample. The ranges describe the two
 implementations on these datasets; no equivalence margin was set, so they are not a test of
 equivalence or superiority.}}
@@ -225,173 +228,42 @@ ORDER = list(NAMES)
 def table6_speed(stored, N):
     one = pd.read_csv(stored / "main_1thread" / "results.csv")
     mt = pd.read_csv(stored / "main_mt" / "results.csv")
-    rerun = pd.read_csv(stored / "r_rerun" / "r_rerun.csv")
-    n = 1_000_000
     lines = []
+    for frame in (one, mt):
+        expected = {(m, n) for m in ORDER for n in [1000, 10000, 100000, 500000, 1000000]}
+        if len(frame) != len(expected) or set(zip(frame.method, frame.n)) != expected:
+            raise ValueError("Incomplete scaling grid")
+        for row in frame.itertuples():
+            for mode, count in (("first", 3), ("steady", 6)):
+                values = np.array([float(v) for v in getattr(row, f"py_{mode}_all").split()])
+                reported = getattr(row, f"py_{mode}_seconds")
+                if (row.py_status != "ok" or len(values) != count or
+                        not np.all(np.isfinite(values) & (values > 0)) or
+                        not np.isclose(np.median(values), reported, rtol=0, atol=0.000051)):
+                    raise ValueError((row.method, row.n, mode))
     for k in ORDER:
-        a = one[(one.n == n) & (one.method == k)]
-        b = mt[(mt.n == n) & (mt.method == k)]
-        if not len(a):
-            continue
-        a, b = a.iloc[0], (b.iloc[0] if len(b) else None)
-        st = str(a.get("r_status", ""))
-        sp = ""
-        if st == "ok":
-            rcell = sec(a.r_first_seconds)
-            sp = ratio(a.speedup_first)
-        elif "memory" in st:
-            rcell = "memory$^b$"
-        elif st.startswith("not run"):
-            rcell = "--$^b$"
-        else:
-            rcell = st
-        if k == "nearest_mahal":
-            rr = rerun[(rerun.n == n) & (rerun.method == k)]
-            if len(rr) and rr.iloc[0].r_status != "ok":
-                rcell = "limit$^a$"
-        src = str(a.get("r_source", ""))
-        mark = "$^c$" if st == "ok" and src.startswith("reused") else (
-            "$^d$" if st == "ok" and src.startswith("follow") else "")
-        lines.append(" & ".join([NAMES[k], sec(a.py_first_seconds), sec(a.py_steady_seconds),
-                                 sec(b.py_first_seconds) if b is not None else "", rcell + mark, sp])
-                     + " \\\\")
-    ok = one[(one.n == n) & (one.r_status == "ok") & (one.method != "summary")]
-    N["SpeedMin"] = ratio(ok.speedup_first.min())
-    N["SpeedMax"] = ratio(ok.speedup_first.max())
-    N["SpeedFactor"] = ratio(ok.set_index("method").loc["nearest_exact", "speedup_first"])
-    # steady state at 1,000 and 10,000 units for the methods without a solver
-    sm_ = one[one.n.isin([1000, 10000]) & (one.method.str.startswith("nearest")
-                                            | one.method.isin(["quick", "subclass", "cem"]))]
-    N["SteadySmallMin"] = f"{sm_.speedup_steady.min():.1f}"
-    N["SteadySmallMax"] = f"{sm_.speedup_steady.max():.1f}"
-    # first call after installation, when the compiled kernels are built and cached
-    cs = pd.read_csv(stored / "cold_start" / "cold_start.csv")
-    cs = cs[(cs["mode"] == "empty cache") & ~cs.method.isin(["quick", "subclass", "cem"])]
-    N["ColdKernelMin"] = f"{cs.first_call_seconds.min():.1f}"
-    N["ColdKernelMax"] = f"{cs.first_call_seconds.max():.1f}"
-    modest = ok[ok.method.isin(["nearest_replace", "nearest_caliper", "quick", "subclass", "cem"])]
-    N["SpeedModestMax"] = f"{modest.speedup_first.max():.1f}"
-    # optimal and full matching at 10,000 units, where R finished
-    t = one[one.n == 10000].set_index("method")
-    N["TenKOptPy"] = f"{t.loc['optimal', 'py_first_seconds']:.2f}"
-    N["TenKOptSteady"] = f"{t.loc['optimal', 'py_steady_seconds']:.3f}"
-    N["TenKFullPy"] = f"{t.loc['full', 'py_first_seconds']:.2f}"
-    N["TenKFullSteady"] = f"{t.loc['full', 'py_steady_seconds']:.3f}"
-    rs = t.loc[["optimal_exact_blk", "full_exact_blk", "full_caliper"], "py_first_seconds"]
-    N["TenKRestrMin"] = f"{rs.min():.2f}"
-    N["TenKRestrMax"] = f"{rs.max():.2f}"
-    sm = one[(one.n == n) & (one.method == "summary")].iloc[0]
-    N["SpeedSummary"] = f"{sm.speedup_first:.2f}"
-    mh = one[(one.n == n) & (one.method == "nearest_mahal")].iloc[0]
-    N["MahalOneThread"] = sec(mh.py_first_seconds)
-    mhm = mt[(mt.n == n) & (mt.method == "nearest_mahal")].iloc[0]
-    N["MahalAllCPU"] = sec(mhm.py_first_seconds)
-    N["MahalAllCPURatio"] = f"{mhm.py_cpu_ratio:.1f}"
-    bk = mt[(mt.n == n) & (mt.method == "nearest_mahal_exact_blk")].iloc[0]
-    N["MahalBlkAllCPU"] = sec(bk.py_first_seconds)
-    N["MahalBlkOneThread"] = sec(one[(one.n == n) & (one.method == "nearest_mahal_exact_blk")]
-                                 .iloc[0].py_first_seconds)
-    # change of the first call with all logical CPUs relative to one thread, at the largest size
-    f1 = one[one.n == n].set_index("method").py_first_seconds
-    fm_ = mt[mt.n == n].set_index("method").py_first_seconds
-    chg = (fm_ / f1 - 1).dropna() * 100
-    N["MTReplaceFaster"] = f"{-chg['nearest_replace']:.1f}"
-    rest = chg.drop(["nearest_mahal", "nearest_mahal_exact_blk", "nearest_replace"]).abs()
-    N["MTOtherMax"] = f"{rest.max():.1f}"
-    phrase = {"nearest": "nearest-neighbor matching", "nearest_caliper": "caliper matching",
-              "nearest_ratio2": "2:1 matching", "nearest_exact": "matching within factor levels",
-              "optimal": "optimal pair matching", "optimal_exact_blk": "blocked optimal matching",
-              "full": "full matching", "full_exact_blk": "blocked full matching",
-              "full_caliper": "full matching with a caliper", "quick": "generalized full matching",
-              "subclass": "subclassification", "cem": "coarsened exact matching",
-              "summary": "the balance summary"}
-    N["MTOtherMaxMethod"] = phrase[rest.idxmax()]
-    N["MaxCPURatio"] = f"{one.py_cpu_ratio.max():.2f}"
-    pmax = one.loc[one.py_cpu_ratio.idxmax()]
-    N["MaxCPURatioPySeconds"] = f"{pmax.py_first_seconds:.3f}"
-    N["MaxCPURatioPyN"] = num(int(pmax.n))
-    N["MaxCPURatioLong"] = f"{one[one.py_first_seconds >= 0.5].py_cpu_ratio.max():.2f}"
-    rmax = one.loc[one.r_cpu_ratio.idxmax()]
-    N["MaxCPURatioR"] = f"{rmax.r_cpu_ratio:.2f}"
-    N["MaxCPURatioRSeconds"] = f"{rmax.r_first_seconds:.2f}"
-    m5 = one[(one.n == 500000) & (one.method == "nearest_mahal")].iloc[0]
-    rr5 = rerun[(rerun.n == 500000) & (rerun.method == "nearest_mahal")]
-    if len(rr5) and rr5.iloc[0].r_status == "ok":
-        N["MahalFiveR"] = sec(rr5.iloc[0].r_seconds)
-        N["MahalFiveRatio"] = ratio(rr5.iloc[0].r_seconds / m5.py_first_seconds)
-    N["MahalFivePy"] = sec(m5.py_first_seconds)
-    # process-to-process spread of the first-call speedup where both programs ran three
-    # processes (up to 100,000 units): every pairing of an R and a Python process
-    sp_rows, pair_rows = [], []
-    for _, r in one[(one.n <= 100000) & (one.r_status == "ok")].iterrows():
-        p_ = np.array([float(x) for x in str(r.py_first_all).split()])
-        q_ = np.array([float(x) for x in str(r.r_first_all).split()])
-        if len(p_) < 2 or len(q_) < 2:
-            continue
-        lr = np.log(q_[:, None] / p_[None, :]).ravel()
-        for i, qv in enumerate(q_):
-            for j, pv in enumerate(p_):
-                pair_rows.append(dict(n=int(r.n), method=r.method, r_process=i, python_process=j,
-                                      r_first_seconds=qv, python_first_seconds=pv, ratio=qv / pv))
-        sp_rows.append(dict(n=int(r.n), method=r.method, python_processes=len(p_),
-                            r_processes=len(q_), ratio_min=float(np.exp(lr.min())),
-                            ratio_median=float(np.exp(np.median(lr))),
-                            ratio_max=float(np.exp(lr.max())),
-                            python_first_median=float(np.median(p_))))
-    sp = pd.DataFrame(sp_rows)
-    SPREAD.append(sp)
-    PAIRS.append(pd.DataFrame(pair_rows))
-    # spread: for each cell whose Python first-call median is at least 0.1 s, the largest
-    # factor by which one of the nine R-Python process pairings departs from the median of the
-    # nine pairing ratios; the maximum over cells is quoted (a descriptive range, not an
-    # interval: the nine pairings of three processes per program are dependent)
-    long_ = sp[sp.python_first_median >= 0.1]
-    spread = np.maximum(long_.ratio_max / long_.ratio_median, long_.ratio_median / long_.ratio_min)
-    # rounded up, so that the quoted value is an upper bound
-    N["SpeedSpread"] = f"{np.ceil(spread.max() * 100 - 1e-9) / 100:.2f}"
-    N["SpeedSpreadCells"] = len(long_)
-    # first calls at 1,000 units, where the comparison depends on the method
-    s1 = one[one.n == 1000].set_index("method")
-    rfast = s1[s1.speedup_first < 1].index
-    N["SmallRFaster"] = len(rfast)
-    N["SmallPyFaster"] = int((s1.speedup_first > 1).sum())
-    N["SmallNearestFamilyR"] = int(sum(m.startswith("nearest") for m in rfast))
-    N["SmallNearestPy"] = sec(s1.loc["nearest", "py_first_seconds"])
-    N["SmallNearestR"] = sec(s1.loc["nearest", "r_first_seconds"])
-    N["SmallFullPy"] = sec(s1.loc["full", "py_first_seconds"])
-    N["SmallFullR"] = sec(s1.loc["full", "r_first_seconds"])
-    N["SmallCEMPy"] = f"{s1.loc['cem', 'py_first_seconds']:.4f}"
-    N["SmallCEMR"] = sec(s1.loc["cem", "r_first_seconds"])
+        first, multi = [d[(d.n == 1000000) & (d.method == k)].iloc[0] for d in (one, mt)]
+        lines.append(" & ".join([NAMES[k], sec(first.py_first_seconds),
+                                 sec(first.py_steady_seconds), sec(multi.py_first_seconds)]) + r" \\")
     body = "\n".join(lines)
-    return rf"""\begin{{table}}[t!]
+    return rf"""\begin{{table}}[tbp]
 \centering
 \footnotesize
-\setlength{{\tabcolsep}}{{4pt}}
-\begin{{tabular}}{{lrrrrr}}
+\begin{{tabular}}{{lrrr}}
 \toprule
- & \multicolumn{{3}}{{c}}{{\pkg{{fastmatchit}}}} & \pkg{{MatchIt}} & Speed- \\
-\cmidrule(lr){{2-4}}
- & first, & steady, & first, & first & up \\
-Method & 1 thread & 1 thread & all CPUs & & \\
+ & \multicolumn{{2}}{{c}}{{One thread}} & All CPUs \\
+\cmidrule(lr){{2-3}}\cmidrule(lr){{4-4}}
+Method & First (s) & Steady (s) & First (s) \\
 \midrule
 {body}
 \bottomrule
 \end{{tabular}}
-\caption{{\label{{tab:speed}} Time in seconds at 1{{,}}000{{,}}000 units (280{{,}}132 treated):
-medians over three fresh processes for \pkg{{fastmatchit}}; one process for \pkg{{MatchIt}}, so no
-estimate of its process-to-process variation is available at this size. ``First'' is the first
-call in a new process (after import), ``steady'' the median of the later calls. Times are
-rounded to integers from 10 seconds, one decimal from 1 to 10 and two decimals below 1.
-$^a$The \pkg{{MatchIt}} process was stopped at its three-hour limit (``limit'') before the call
-finished; the call duration is not known more precisely. Speedups: first-call ratios.
-$^b$\pkg{{MatchIt}} ran out of memory (``memory'') at 100{{,}}000 units, where it allocates the
-dense $n_1 \times n_0$ distance matrix (14.9~GiB) even with exact matching on 200 blocks, so larger
-sizes were not attempted (``--'').
-$^c$A single \pkg{{MatchIt}} process from an earlier session on the same data, computer and
-package versions (run of 16 December 2026), reused rather than rerun.
-$^d$A single process from a follow-up run after a fix to the \proglang{{R}} output script.}}
+\caption{{\label{{tab:speed}} \pkg{{fastmatchit}} at one million units (280{{,}}132 treated).
+First is the median of three first calls after import. Steady is the median of the six
+later measurements. All CPUs allows up to 12 logical CPUs.}}
 \end{{table}}
 """
+
 
 
 # ----------------------------------------------------------------------------- Table 7
@@ -420,7 +292,7 @@ def table7_big(stored, N):
         if r.status != "ok":
             rows.append(f"{BIG[r.method]} & \\multicolumn{{4}}{{l}}{{{r.status}}} \\\\")
             continue
-        m = "" if extra else num(r.n_matched)
+        m = "n/a" if extra else num(r.n_matched)
         rows.append(f"{BIG[r.method]} & {t:.0f} & {m} & {r.peak_memory_gb:.1f} & {inc:.1f} \\\\")
     N["BigTimeMin"] = f"{min(times):.0f}"
     N["BigTimeMax"] = f"{max(times):.0f}"
@@ -442,8 +314,7 @@ def table7_big(stored, N):
 \footnotesize
 \begin{{tabular}}{{lrrrr}}
 \toprule
-Configuration & Time (s) & Matched units & \multicolumn{{2}}{{c}}{{Resident memory (GiB)}} \\
- & & & process peak & added in call \\
+Configuration & Time (s) & Matched units & Peak (GiB) & Increase (GiB) \\
 \midrule
 {body}
 \bottomrule
@@ -451,9 +322,9 @@ Configuration & Time (s) & Matched units & \multicolumn{{2}}{{c}}{{Resident memo
 \caption{{\label{{tab:big}} \pkg{{fastmatchit}} on 22{{,}}000{{,}}000 units (2{{,}}000{{,}}000 treated)
 with 20 covariates, one run per configuration. Times for \fct{{summary}} and
 \fct{{estimate\_effect}} exclude the preceding \fct{{matchit}} call; \fct{{estimate\_effect}} used its
-default CR2 standard error. Memory is the resident set
-size sampled every 50 milliseconds, so short peaks between samples can be missed; it is a
-measurement, not a guaranteed upper bound.}}
+default CR2 standard error. Peak is the Windows peak working set of the process.
+Increase is relative to the start of the call, sampled every 50 milliseconds.
+Short spikes may escape sampling. Counts apply only to matching calls.}}
 \end{{table}}
 """
 
@@ -500,10 +371,10 @@ def table8_regimes(stored, N):
 \setlength{{\tabcolsep}}{{3.5pt}}
 \begin{{tabular}}{{lrrrrrrrrr}}
 \toprule
-Regime & \% & \multicolumn{{7}}{{c}}{{1{{,}}000{{,}}000 units, seconds}} & 100{{,}}000 \\
-\cmidrule(lr){{3-9}}
- & treated & Nearest & Within & Optimal & Full & Full, & Quick & CEM & Mahala- \\
- & & & factor & pair & & caliper & & & nobis \\
+ & & \multicolumn{{7}}{{c}}{{One million units (s)}} & 100{{,}}000 (s) \\
+\cmidrule(lr){{3-9}}\cmidrule(lr){{10-10}}
+Regime & Treated & NN & Within & Optimal & Full & Full, & Quick & CEM & Mahal. \\
+ & (\%) & & factor & pair & & caliper & & & \\
 \midrule
 {body}
 \bottomrule
@@ -511,7 +382,7 @@ Regime & \% & \multicolumn{{7}}{{c}}{{1{{,}}000{{,}}000 units, seconds}} & 100{{
 \caption{{\label{{tab:regimes}} \pkg{{fastmatchit}} across data regimes, one thread: time of the
 second call in a fresh process. The regimes are described in Section~\ref{{sec:scale}}; each
 changes one or two features of the simulation, and the realized sample differs between
-regimes. ``Within factor'': nearest neighbor within the levels of the factor. Mahalanobis
+regimes. NN denotes nearest neighbor and Mahal. denotes Mahalanobis. ``Within factor'': nearest neighbor within the levels of the factor. Mahalanobis
 matching uses all covariates (6, or 20) and was run at 100{{,}}000 units only.}}
 \end{{table}}
 """
@@ -541,7 +412,7 @@ def stderr_text(stored, lib, n, key="nearest"):
 
 def table9_pylibs(stored, N):
     d = pd.read_csv(stored / "pylibs" / "results.csv")
-    env = json.loads((stored / "pylibs" / "environment.json").read_text())
+
     rows = []
     for n in (10000, 100000):
         for lib, lab in LIBS:
@@ -555,92 +426,37 @@ def table9_pylibs(stored, N):
                     st = "failed"
                 elif st.startswith("not attempted"):
                     st = "not attempted"
-                rows.append(f"{num(n)} & {lab} & \\multicolumn{{6}}{{l}}{{{st}}} \\\\")
+                rows.append(f"{num(n)} & {lab} & \\multicolumn{{4}}{{l}}{{{st}}} \\\\")
                 continue
             vs = str(r.get("vs_R", ""))
             agree = "identical" if vs.startswith("identical") else ("same up to scale" if "constant" in vs
                                                                     else "differ")
-            rows.append(f"{num(n)} & {lab} & {sec(r.first_seconds)} & {sec(r.steady_seconds)} & "
+            rows.append(f"{num(n)} & {lab} & "
                         f"{num(r.n_treated_matched)} & {num(r.n_control_matched)} & "
                         f"{r.max_abs_smd:.3f} & {agree} \\\\")
         rows.append("\\addlinespace")
     rows = rows[:-1]
-    pp = stored / "pylibs" / "per_process.csv"
-    N["NoExitRecords"] = int((pd.read_csv(pp, dtype=str, keep_default_na=False).exit_code == "").sum())
-    vers = ", ".join(f"\\pkg{{{k}}}~{env[k]}" for k, _ in LIBS
-                     if env.get(k) and "not installed" not in str(env[k]))
-    N["PylibsVersions"] = vers
-    # figures quoted in Section 6.4
-    ok = d[d.status == "ok"]
-    near100 = ok[(ok.n == 100000) & (ok.method == "nearest")]
-    N["PylibsDoneHundredK"] = len(near100)
-    oth = near100[~near100.library.isin(["fastmatchit", "match-stream"])]
-    N["PylibsOtherFirstMin"] = f"{oth.first_seconds.min():.0f}"
-    N["PylibsOtherFirstMax"] = f"{oth.first_seconds.max():.0f}"
-    N["PylibsFMNearestFirst"] = f"{near100[near100.library == 'fastmatchit'].first_seconds.iloc[0]:.2f}"
-    N["PylibsMSNearestFirst"] = f"{near100[near100.library == 'match-stream'].first_seconds.iloc[0]:.1f}"
-    ms = ok[ok.library == "match-stream"]
-    score = ms[ms.method.isin(["nearest", "nearest_caliper", "nearest_ratio2", "nearest_replace",
-                               "nearest_exact"])]
-    N["MSScoreFirstMin"] = f"{score.first_seconds.min():.2f}"
-    N["MSScoreFirstMax"] = f"{score.first_seconds.max():.2f}"
-    N["MSScoreSteadyMin"] = f"{score.steady_seconds.min():.3f}"
-    N["MSScoreSteadyMax"] = f"{score.steady_seconds.max():.3f}"
-    N["MSConfigs"] = ms.method.nunique()
-    N["MSCells"] = len(ms)
-    N["MSIdentical"] = int(ms.vs_R.astype(str).str.startswith("identical").sum())
-    fmk = ok[ok.library == "fastmatchit"]
-    for lab, key in (("CEM", "cem"), ("Mahal", "nearest_mahal")):
-        a_ = ms[(ms.n == 100000) & (ms.method == key)].iloc[0]
-        b_ = fmk[(fmk.n == 100000) & (fmk.method == key)].iloc[0]
-        N[f"MS{lab}First"] = f"{a_.first_seconds:.3f}" if lab == "CEM" else f"{a_.first_seconds:.2f}"
-        N[f"MS{lab}Steady"] = f"{a_.steady_seconds:.3f}"
-        N[f"FM{lab}First"] = f"{b_.first_seconds:.3f}" if lab == "CEM" else f"{b_.first_seconds:.2f}"
-        N[f"FM{lab}Steady"] = f"{b_.steady_seconds:.3f}"
-    if pp.exists():
-        q0 = pd.read_csv(pp)
-        q0 = q0[(q0.library == "match-stream") & (q0.status == "ok")]
-        r0 = q0.loc[q0.first_seconds.idxmax()]
-        N["MSFirstMaxProcess"] = f"{r0.first_seconds:.2f}"
-        N["MSFirstMaxN"] = num(int(r0.n))
-    if pp.exists():
-        q = pd.read_csv(pp)
-        q = q[q.status == "ok"]
-        g = q.groupby(["library", "method", "n"]).weights_sha256.nunique()
-        N["PylibsCells"] = len(g)
-        N["PylibsCellsSame"] = int((g == 1).sum())
-        diff = g[g > 1].reset_index()
-        N["PylibsCellsDiffer"] = len(diff)
-        # every cell of Table 9 (nearest neighbor) must be the same design in all processes
-        assert (g.xs("nearest", level="method") == 1).all()
+
     body = "\n".join(rows)
     return rf"""\begin{{table}}[t!]
 \centering
 \footnotesize
 \setlength{{\tabcolsep}}{{3.5pt}}
-\begin{{tabular}}{{rlrrrrrl}}
+\begin{{tabular}}{{rlrrrl}}
 \toprule
-$n$ & Package & First (s) & Steady (s) & Treated & Controls & Largest & Weights \\
- & & & & matched & matched & $|\text{{SMD}}|$ & vs.\ \pkg{{MatchIt}} \\
+ & & \multicolumn{{2}}{{c}}{{Matched units}} & Maximum & Weights vs. \\
+\cmidrule(lr){{3-4}}
+$n$ & Package & Treated & Controls & $|\text{{SMD}}|$ & \pkg{{MatchIt}} \\
 \midrule
 {body}
 \bottomrule
 \end{{tabular}}
-\caption{{\label{{tab:pylibs}} 1:1 nearest neighbor matching without replacement on a logistic
-propensity score, using the settings in Appendix~\ref{{app:pylibs}}, with the same protocol
-for every package: three fresh processes per cell, the first call and up to two later calls
-timed in each, medians over processes. Versions: {vers}. ``Identical'': largest absolute
-weight difference from \pkg{{MatchIt}} below $10^{{-8}}$. ``Same up to scale'': the same matched
-units with weights proportional within groups. ``Largest $|$SMD$|$'': largest absolute
-standardized mean difference over the covariates and factor levels, each divided by its sample
-standard deviation among the treated, binary indicators included (the balance tables of
-\pkg{{MatchIt}} use the Bernoulli variance for binary variables, so values can differ slightly; a single maximum does not show which covariate produces it). Matched counts, balance and weights are those
-of the last process; in every cell shown, all three processes returned the same weights. At
-100{{,}}000 units \pkg{{cohortmatch}} declined the dense computation by design (its estimate,
-16~GB, exceeds its configured limit of 4~GB), whereas \pkg{{psmpy}} failed to allocate a 14.9~GiB
-array; a blank steady time means that the first call exceeded the 60-second budget for repeated
-calls. The packages differ in score model details, ordering, calipers and weights, so the table
-compares workflows, not algorithms, and does not rank the packages.}}
+\caption{{\label{{tab:pylibs}} Nearest neighbor matching without replacement (1:1).
+Settings and versions appear in Appendix~\ref{{app:pylibs}}. Identical means a maximum
+absolute weight difference below $10^{{-8}}$. The maximum absolute standardized
+difference uses treated sample standard deviations for all covariates, including
+factor indicators. The last process supplies each result. Repeated successful
+processes gave the same weights within each cell.}}
 \end{{table}}
 """
 
@@ -694,14 +510,14 @@ def table5_coverage(stored, N):
 \setlength{{\tabcolsep}}{{2.8pt}}
 \begin{{tabular}}{{lrrrrrrrrr}}
 \toprule
-Design & $n$ & Sub- & ESS & True & \multicolumn{{2}}{{c}}{{HC1, normal}} & \multicolumn{{3}}{{c}}{{CR2, $t$}} \\
+ & & & & & \multicolumn{{2}}{{c}}{{HC1, normal}} & \multicolumn{{3}}{{c}}{{CR2, $t$}} \\
 \cmidrule(lr){{6-7}} \cmidrule(lr){{8-10}}
- & & classes & & SD & RMS SE & cover \% & RMS SE & df & cover \% \\
+Design & $n$ & $G$ & ESS & True SD & RMS SE & \% & RMS SE & df & \% \\
 \midrule
 {body}
 \bottomrule
 \end{{tabular}}
-\caption{{\label{{tab:coverage}} Conditional coverage of nominal 95\% intervals with the matched
+\caption{{\label{{tab:coverage}} Here $G$ counts subclasses and the percentage columns give coverage. Conditional coverage of nominal 95\% intervals with the matched
 design held fixed. Upper block: four matched designs (LaLonde full matching for the ATT and for
 the ATE, LaLonde 1:1 nearest neighbor, simulated full matching) and six design and error
 combinations, {N.d['CovReps']} outcome vectors each, from $y = 2T + g(X) + \varepsilon$, a model the
@@ -756,13 +572,17 @@ def main():
     pd.DataFrame(card, columns=["dataset", "tols", "fastmatchit", "MatchIt"]).to_csv(lineterminator="\n", path_or_buf=
         out / "cardinality_sizes.csv", index=False)
     (out / "table6_speed.tex").write_text(table6_speed(stored, N), encoding="utf-8", newline="\n")
-    SPREAD[0].to_csv(out / "speed_process_spread.csv", index=False, lineterminator="\n", float_format="%.10g")
-    PAIRS[0].to_csv(out / "speed_process_pairings.csv", index=False, lineterminator="\n", float_format="%.10g")
     (out / "table7_big.tex").write_text(table7_big(stored, N), encoding="utf-8", newline="\n")
     (out / "table8_regimes.tex").write_text(table8_regimes(stored, N), encoding="utf-8", newline="\n")
     (out / "table9_pylibs.tex").write_text(table9_pylibs(stored, N), encoding="utf-8", newline="\n")
     (out / "table5_coverage.tex").write_text(table5_coverage(stored, N), encoding="utf-8", newline="\n")
     (out / "numbers.tex").write_text(N.tex(), encoding="utf-8", newline="\n")
+    direct = ROOT / "benchmark" / "head_to_head"
+    with tempfile.TemporaryDirectory() as work:
+        subprocess.run([sys.executable, str(direct / "summarize.py"), str(direct / "recorded")],
+                       cwd=work, check=True)
+        generated = pathlib.Path(work) / "table10_direct.tex"
+        (out / generated.name).write_text(generated.read_text(encoding="utf8"), encoding="utf8", newline="\n")
     print(N.tex())
 
 

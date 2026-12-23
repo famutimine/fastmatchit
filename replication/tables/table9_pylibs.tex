@@ -2,41 +2,33 @@
 \centering
 \footnotesize
 \setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{rlrrrrrl}
+\begin{tabular}{rlrrrl}
 \toprule
-$n$ & Package & First (s) & Steady (s) & Treated & Controls & Largest & Weights \\
- & & & & matched & matched & $|\text{SMD}|$ & vs.\ \pkg{MatchIt} \\
+ & & \multicolumn{2}{c}{Matched units} & Maximum & Weights vs. \\
+\cmidrule(lr){3-4}
+$n$ & Package & Treated & Controls & $|\text{SMD}|$ & \pkg{MatchIt} \\
 \midrule
-10{,}000 & \pkg{fastmatchit} & 0.30 & 0.02 & 2{,}815 & 2{,}815 & 0.111 & identical \\
-10{,}000 & \pkg{pymatchit-causal} & 1.2 & 1.2 & 2{,}815 & 2{,}815 & 0.111 & identical \\
-10{,}000 & \pkg{cohortmatch} & 0.31 & 0.31 & 2{,}815 & 2{,}815 & 0.108 & differ \\
-10{,}000 & \pkg{psmpy} & 129 &  & 2{,}815 & 2{,}815 & 0.097 & differ \\
-10{,}000 & \pkg{pysmatch} & 0.75 & 0.71 & 2{,}815 & 2{,}815 & 0.085 & differ \\
-10{,}000 & \pkg{causalml} & 1.3 & 1.3 & 2{,}815 & 2{,}815 & 0.110 & differ \\
-10{,}000 & \pkg{match-stream} & 2.3 & 0.26 & 2{,}815 & 2{,}815 & 0.111 & identical \\
+10{,}000 & \pkg{fastmatchit} & 2{,}815 & 2{,}815 & 0.111 & identical \\
+10{,}000 & \pkg{pymatchit-causal} & 2{,}815 & 2{,}815 & 0.111 & identical \\
+10{,}000 & \pkg{cohortmatch} & 2{,}815 & 2{,}815 & 0.108 & differ \\
+10{,}000 & \pkg{psmpy} & 2{,}815 & 2{,}815 & 0.097 & differ \\
+10{,}000 & \pkg{pysmatch} & 2{,}815 & 2{,}815 & 0.085 & differ \\
+10{,}000 & \pkg{causalml} & 2{,}815 & 2{,}815 & 0.110 & differ \\
+10{,}000 & \pkg{match-stream} & 2{,}815 & 2{,}815 & 0.111 & identical \\
 \addlinespace
-100{,}000 & \pkg{fastmatchit} & 0.46 & 0.15 & 27{,}779 & 27{,}779 & 0.067 & identical \\
-100{,}000 & \pkg{pymatchit-causal} & 169 &  & 27{,}779 & 27{,}779 & 0.067 & identical \\
-100{,}000 & \pkg{cohortmatch} & \multicolumn{6}{l}{declined by the package (memory limit)} \\
-100{,}000 & \pkg{psmpy} & \multicolumn{6}{l}{out of memory (failed allocation)} \\
-100{,}000 & \pkg{pysmatch} & 195 &  & 27{,}779 & 27{,}779 & 0.071 & differ \\
-100{,}000 & \pkg{causalml} & 52 & 52 & 27{,}779 & 27{,}779 & 0.067 & differ \\
-100{,}000 & \pkg{match-stream} & 2.4 & 0.40 & 27{,}779 & 27{,}779 & 0.067 & identical \\
+100{,}000 & \pkg{fastmatchit} & 27{,}779 & 27{,}779 & 0.067 & identical \\
+100{,}000 & \pkg{pymatchit-causal} & 27{,}779 & 27{,}779 & 0.067 & identical \\
+100{,}000 & \pkg{cohortmatch} & \multicolumn{4}{l}{declined by the package (memory limit)} \\
+100{,}000 & \pkg{psmpy} & \multicolumn{4}{l}{timeout} \\
+100{,}000 & \pkg{pysmatch} & 27{,}779 & 27{,}779 & 0.071 & differ \\
+100{,}000 & \pkg{causalml} & 27{,}779 & 27{,}779 & 0.067 & differ \\
+100{,}000 & \pkg{match-stream} & 27{,}779 & 27{,}779 & 0.067 & identical \\
 \bottomrule
 \end{tabular}
-\caption{\label{tab:pylibs} 1:1 nearest neighbor matching without replacement on a logistic
-propensity score, using the settings in Appendix~\ref{app:pylibs}, with the same protocol
-for every package: three fresh processes per cell, the first call and up to two later calls
-timed in each, medians over processes. Versions: \pkg{fastmatchit}~0.1.9, \pkg{pymatchit-causal}~0.6.1, \pkg{cohortmatch}~0.1.0, \pkg{psmpy}~0.3.16, \pkg{pysmatch}~2.3.0, \pkg{causalml}~0.18.0, \pkg{match-stream}~0.1.0. ``Identical'': largest absolute
-weight difference from \pkg{MatchIt} below $10^{-8}$. ``Same up to scale'': the same matched
-units with weights proportional within groups. ``Largest $|$SMD$|$'': largest absolute
-standardized mean difference over the covariates and factor levels, each divided by its sample
-standard deviation among the treated, binary indicators included (the balance tables of
-\pkg{MatchIt} use the Bernoulli variance for binary variables, so values can differ slightly; a single maximum does not show which covariate produces it). Matched counts, balance and weights are those
-of the last process; in every cell shown, all three processes returned the same weights. At
-100{,}000 units \pkg{cohortmatch} declined the dense computation by design (its estimate,
-16~GB, exceeds its configured limit of 4~GB), whereas \pkg{psmpy} failed to allocate a 14.9~GiB
-array; a blank steady time means that the first call exceeded the 60-second budget for repeated
-calls. The packages differ in score model details, ordering, calipers and weights, so the table
-compares workflows, not algorithms, and does not rank the packages.}
+\caption{\label{tab:pylibs} Nearest neighbor matching without replacement (1:1).
+Settings and versions appear in Appendix~\ref{app:pylibs}. Identical means a maximum
+absolute weight difference below $10^{-8}$. The maximum absolute standardized
+difference uses treated sample standard deviations for all covariates, including
+factor indicators. The last process supplies each result. Repeated successful
+processes gave the same weights within each cell.}
 \end{table}

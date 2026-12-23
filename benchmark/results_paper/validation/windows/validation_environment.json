@@ -1,7 +1,7 @@
 {
  "python": "3.12.9",
  "platform": "Windows-11-10.0.26300-SP0",
- "fastmatchit": "0.1.9",
+ "fastmatchit": "0.1.11",
  "numpy": "2.5.3",
  "scipy": "1.18.1",
  "r": {
@@ -9,6 +9,6 @@
   "MatchIt": "4.8.2",
   "optmatch": "0.10.8",
   "BLAS": "R default",
-  "packages": "MatchIt 4.8.2 \noptmatch 0.10.8 \nquickmatch 0.2.3 \nscclust 0.2.5"
+  "packages": "MatchIt 4.8.2 \noptmatch 0.10.8 \nquickmatch 0.2.3 \nscclust 0.2.5 \nMatching 4.10.15 \njsonlite 2.0.0"
  }
 }

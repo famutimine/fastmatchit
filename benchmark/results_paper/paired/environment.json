@@ -1,0 +1,15 @@
+{
+  "R": "R version 4.6.1 (2026-06-24 ucrt) 4.8.2",
+  "fastmatchit": "0.1.11",
+  "python": "3.12.9",
+  "seconds_limit": 1200,
+  "seed": 112022,
+  "threads": 1,
+  "data_sha256": {
+    "sim_1000.csv": "b48389e3fb714799c16fbda14d2115b8201f6764c136409be4bc765165991ed6",
+    "sim_10000.csv": "9b1d17080dbf94e25ad418297d71b24ad85dcdde5ef1b739718eb327fb2d4497",
+    "sim_100000.csv": "3ff13f19371a5877cb3c257e77edd5c51028c7485269107773adc3404018cc2b",
+    "sim_500000.csv": "b60919a61e626b4bc09c0c1234ef162333a8d82fc03cc32bc1e8caaeb8487c4c",
+    "sim_1000000.csv": "f1e461c73776481aa9621ba4f83551a8dbaf3f94bc7b47113eb2b29f1245f1fb"
+  }
+}

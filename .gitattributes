@@ -1,2 +1,5 @@
+src/fastmatchit/** -text
 replication/tables/* text eol=lf
 replication/figure3_points.csv text eol=lf
+benchmark/results_paper/** -text
+benchmark/head_to_head/** -text

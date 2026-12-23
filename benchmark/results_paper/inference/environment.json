@@ -1,5 +1,5 @@
 {
- "python": "3.13.18",
+ "python": "3.12.9",
  "numpy": "2.5.3",
- "fastmatchit": "0.1.9"
+ "fastmatchit": "0.1.11"
 }

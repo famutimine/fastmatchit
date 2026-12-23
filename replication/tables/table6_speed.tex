@@ -1,43 +1,31 @@
-\begin{table}[t!]
+\begin{table}[tbp]
 \centering
 \footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{lrrrrr}
+\begin{tabular}{lrrr}
 \toprule
- & \multicolumn{3}{c}{\pkg{fastmatchit}} & \pkg{MatchIt} & Speed- \\
-\cmidrule(lr){2-4}
- & first, & steady, & first, & first & up \\
-Method & 1 thread & 1 thread & all CPUs & & \\
+ & \multicolumn{2}{c}{One thread} & All CPUs \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-4}
+Method & First (s) & Steady (s) & First (s) \\
 \midrule
-Nearest neighbor & 2.1 & 1.9 & 2.1 & 42$^c$ & 20 \\
-Nearest neighbor, caliper 0.1 & 2.1 & 1.9 & 2.1 & 8.7$^c$ & 4.2 \\
-Nearest neighbor, 2:1 & 2.4 & 2.2 & 2.4 & 675$^c$ & 280 \\
-Nearest neighbor, with replacement & 1.9 & 1.7 & 1.9 & 3.8$^c$ & 2.0 \\
-Nearest neighbor within factor levels & 2.2 & 2.0 & 2.2 & 205$^c$ & 93 \\
-Nearest neighbor, Mahalanobis & 155 & 154 & 56 & limit$^a$ &  \\
-\quad within 200 blocks & 11 & 11 & 4.9 & 51$^d$ & 4.5 \\
-Optimal pair & 3.0 & 2.7 & 3.1 & --$^b$ &  \\
-\quad within 200 blocks & 3.0 & 2.8 & 3.2 & --$^b$ &  \\
-Full & 8.0 & 7.5 & 8.5 & --$^b$ &  \\
-\quad within 200 blocks & 3.6 & 3.3 & 3.6 & --$^b$ &  \\
-\quad caliper 0.05 & 8.1 & 7.6 & 8.2 & --$^b$ &  \\
-Generalized full (quick) & 2.1 & 1.9 & 2.1 & 9.7$^c$ & 4.6 \\
-Subclassification & 1.5 & 1.4 & 1.5 & 4.2$^c$ & 2.9 \\
-Coarsened exact & 0.48 & 0.49 & 0.49 & 1.3$^c$ & 2.8 \\
-\fct{summary} after nearest neighbor & 5.1 & 5.0 & 5.1 & 6.5$^c$ & 1.3 \\
+Nearest neighbor & 2.2 & 2.0 & 2.2 \\
+Nearest neighbor, caliper 0.1 & 2.2 & 2.0 & 2.2 \\
+Nearest neighbor, 2:1 & 2.5 & 2.2 & 2.5 \\
+Nearest neighbor, with replacement & 2.0 & 1.7 & 1.9 \\
+Nearest neighbor within factor levels & 2.3 & 2.0 & 2.3 \\
+Nearest neighbor, Mahalanobis & 167 & 165 & 61 \\
+\quad within 200 blocks & 12 & 11 & 4.9 \\
+Optimal pair & 3.1 & 2.8 & 3.1 \\
+\quad within 200 blocks & 3.2 & 2.9 & 3.2 \\
+Full & 8.4 & 8.0 & 8.3 \\
+\quad within 200 blocks & 3.8 & 3.4 & 3.8 \\
+\quad caliper 0.05 & 8.4 & 8.1 & 8.5 \\
+Generalized full (quick) & 2.2 & 2.0 & 2.2 \\
+Subclassification & 1.5 & 1.5 & 1.5 \\
+Coarsened exact & 0.20 & 0.20 & 0.20 \\
+\fct{summary} after nearest neighbor & 5.2 & 5.2 & 5.3 \\
 \bottomrule
 \end{tabular}
-\caption{\label{tab:speed} Time in seconds at 1{,}000{,}000 units (280{,}132 treated):
-medians over three fresh processes for \pkg{fastmatchit}; one process for \pkg{MatchIt}, so no
-estimate of its process-to-process variation is available at this size. ``First'' is the first
-call in a new process (after import), ``steady'' the median of the later calls. Times are
-rounded to integers from 10 seconds, one decimal from 1 to 10 and two decimals below 1.
-$^a$The \pkg{MatchIt} process was stopped at its three-hour limit (``limit'') before the call
-finished; the call duration is not known more precisely. Speedups: first-call ratios.
-$^b$\pkg{MatchIt} ran out of memory (``memory'') at 100{,}000 units, where it allocates the
-dense $n_1 \times n_0$ distance matrix (14.9~GiB) even with exact matching on 200 blocks, so larger
-sizes were not attempted (``--'').
-$^c$A single \pkg{MatchIt} process from an earlier session on the same data, computer and
-package versions (run of 16 December 2026), reused rather than rerun.
-$^d$A single process from a follow-up run after a fix to the \proglang{R} output script.}
+\caption{\label{tab:speed} \pkg{fastmatchit} at one million units (280{,}132 treated).
+First is the median of three first calls after import. Steady is the median of the six
+later measurements. All CPUs allows up to 12 logical CPUs.}
 \end{table}

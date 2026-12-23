@@ -11,6 +11,7 @@ Every configuration is classified into exactly one category:
   tie at first divergence,     as above with fastmatchit's distances only, for a covariate
   R side not checked           distance whose divergence on this platform is not among the
                                stored R distances (other BLAS builds); never in the paper
+  replayed tie                 exact neighbor replay or exhaustive k:k distance check
   unresolved                   any other difference (counted, never explained away)
   lower total distance         optimal/full: smaller total within-subclass distance than R
   equal total distance         optimal/full: same total (identical or different subclasses)
@@ -244,7 +245,11 @@ def _first_divergence(ds, cfg, d, m, ref, py_pairs, r_pairs):
             tie_r = abs(ra - rb) <= TIE_TOL * max(abs(rx[i]), abs(rx[ca]), abs(rx[cb]), 1e-300)
         elif not score_based:
             rt = _r_ties().get(f"{ds}/{cfg['name']}")
-            if rt and rt["unit"] == i and rt["py_control"] == ca and rt["r_control"] == cb:
+            supplemental = FIX / "r_ties_linux.json"
+            other = json.loads(supplemental.read_text()).get(f"{ds}/{cfg['name']}") if supplemental.exists() else None
+            rt = next((z for z in (rt, other) if z and z["unit"] == i and
+                       z["py_control"] == ca and z["r_control"] == cb), None)
+            if rt:
                 ra, rb = rt["d_py_control"], rt["d_r_control"]
                 if "d_py_control_hex" in rt:      # exact doubles computed in R
                     ra = float.fromhex(rt["d_py_control_hex"])
@@ -364,6 +369,18 @@ def classify(ds, cfg, ref):
     else:
         same_struct = None                 # structure not available: never "identical"
         row["structure"] = "not available"
+    if (cfg["method"] == "quick" and ds in ("lalonde", "lalonde_dw", "ggi")) or (
+            ds == "ggi" and cfg["name"] in ("cem_k2k", "nearest_cauchit")):
+        # Descriptive sensitivity only. The outcome does not enter the match.
+        y = d["voted98" if ds == "ggi" else "re78"].to_numpy(float)
+        for side, weights in (("py", w), ("r", rw)):
+            row["contrast_" + side] = float(
+                np.average(y[t == 1], weights=weights[t == 1]) -
+                np.average(y[t == 0], weights=weights[t == 0]))
+        if cfg["name"] == "nearest_cauchit":
+            row["iterations"] = m.model.iter
+            row["converged"] = m.model.converged
+            row["separating_indicator"] = m.model.separating_indicator
     if cfg["check"] == "cost":
         x = _arr(ref["distance"]) if "distance" in ref else m.distance.to_numpy()
         psub = np.asarray(pd.to_numeric(m.subclass.astype(object)).fillna(-1), int)
@@ -390,6 +407,27 @@ def classify(ds, cfg, ref):
         tr = _first_divergence(ds, cfg, d, m, ref, py_pairs, r_pairs)
         row.update({f"div_{k_}": v for k_, v in tr.items() if k_ != "verdict"})
         row["category"] = tr["verdict"]
+    elif cfg["method"] == "quick" or (ds == "ggi" and cfg["name"] == "cem_k2k"):
+        import replay
+        row["category"] = "unresolved"
+        try:
+            if cfg["method"] == "quick" and ds in replay.DATA:
+                report = replay.verify_quick(ds, m, ref, t, m.estimand)
+            elif cfg["name"] == "cem_k2k":
+                for pairs, weights in ((py_pairs, w), (r_pairs, rw)):
+                    expected = np.zeros(len(t))
+                    for u, controls in pairs.items():
+                        if controls:
+                            expected[u] = expected[controls] = 1
+                    np.testing.assert_array_equal(expected, weights)
+                report = replay.verify_cem(d, t, py_pairs, r_pairs)
+            else:
+                return row
+        except (AssertionError, ValueError, FileNotFoundError, KeyError) as exc:
+            row["replay_error"] = str(exc)[:300]
+        else:
+            row.update(report)
+            row["category"] = "replayed tie"
     else:
         row["category"] = "unresolved"
     return row

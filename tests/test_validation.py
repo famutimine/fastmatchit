@@ -11,7 +11,7 @@ Requirements enforced here:
   * nearest-neighbor cases must be identical, have equal weights with different pairs, or
     differ only from a verified tie at the first divergent unit;
   * the remaining discrepancies (quick, k:k CEM, GGI full matching with max.controls) are
-    reported as unresolved or as different retention and bounded here.
+    checked by replay or classified as different retention.
 """
 import pathlib
 import sys
@@ -28,7 +28,7 @@ REF = load_reference()
 CASES = [(ds, c) for ds in DATASETS for c in configs(ds)]
 ALLOWED_CATEGORIES = {"identical", "equal weights, other pairs", "tie at first divergence",
                       "tie at first divergence, R side not checked",
-                      "unresolved", "lower total distance", "equal total distance",
+                      "replayed tie", "lower total distance", "equal total distance",
                       "different retention", "error, same reason"}
 
 
@@ -60,13 +60,9 @@ def test_error_conditions_are_compared_beyond_a_prefix():
     assert _norm_msg(a) != _norm_msg(b)
 NEAREST_OK = {"identical", "equal weights, other pairs", "tie at first divergence", "error, same reason",
               "tie at first divergence, R side not checked"}
-# documented exceptions (see the paper, Section 5): scclust's kd-tree order (quick), the
-# k:k pairing inside CEM strata and optmatch's max.controls recovery step on GGI
-ALLOWED_UNRESOLVED = {"quick", "quick_ate", "cem_k2k"}
 ALLOWED_RETENTION = {("ggi", "full_minmax")}
-# GGI with the cauchit link: the fitted scores differ from R's by up to 3e-6 (the IRLS
-# iterations stop at a different point on a 29-level factor), which changes 4 controls
-ALLOWED_UNRESOLVED_NEAREST = {("ggi", "nearest_cauchit")}
+REPLAY = {(ds, key) for ds in ("lalonde", "lalonde_dw", "ggi") for key in ("quick", "quick_ate")}
+REPLAY.add(("ggi", "cem_k2k"))
 
 
 @pytest.mark.parametrize("ds,cfg", CASES, ids=[f"{d}-{c['name']}" for d, c in CASES])
@@ -81,12 +77,12 @@ def test_against_r(ds, cfg):
         assert row["balance_identical"] and row["n_differ"] == 0, row
         assert row.get("pairs_identical", row.get("partition_identical")) is True, row
     if cfg["method"] == "nearest":
-        if (ds, cfg["name"]) in ALLOWED_UNRESOLVED_NEAREST:
-            assert row["n_differ"] <= 10 and row.get("score_max_abs_diff", 1) < 1e-5, row
-        else:
-            assert cat in NEAREST_OK, row
-    elif cat == "unresolved":
-        assert cfg["name"] in ALLOWED_UNRESOLVED, row
+        assert cat in NEAREST_OK, row
+        if (ds, cfg["name"]) == ("ggi", "nearest_cauchit"):
+            assert row["converged"] and row["separating_indicator"], row
+            assert row["score_max_abs_diff"] < 1e-8 and cat == "identical", row
+    elif cat == "replayed tie":
+        assert (ds, cfg["name"]) in REPLAY, row
         assert row["n_differ"] <= 0.10 * len(REF[ds][cfg["name"]]["weights"]), row
     elif cat == "different retention":
         assert (ds, cfg["name"]) in ALLOWED_RETENTION, row

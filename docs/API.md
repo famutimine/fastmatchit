@@ -1,4 +1,4 @@
-# fastmatchit 0.1.10 reference manual
+# fastmatchit 0.1.11 reference manual
 
 ## Input validation
 

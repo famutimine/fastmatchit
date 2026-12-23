@@ -223,7 +223,15 @@ def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
     if kind == "gam":
         cov_rhs, _ = D.extract_smooth_terms(rhs)
     covs = D.model_frame(cov_rhs, data) if cov_rhs.strip() not in ("", "1") else pd.DataFrame(index=data.index)
+    cem_ranges = {}
+    if method == "cem" and n >= 65536:
+        from ._exactcem import _numeric_ranges
+        cem_ranges = _numeric_ranges(covs)
     for c in covs.columns:
+        if c in cem_ranges:
+            if not np.isfinite(cem_ranges[c]).all():
+                raise ValueError(f"Missing and non-finite values are not allowed in the covariates: {c}")
+            continue
         v = covs[c]
         if pd.api.types.is_numeric_dtype(v) and not np.all(np.isfinite(v.astype(float))):
             raise ValueError(f"Missing and non-finite values are not allowed in the covariates: {c}")
@@ -299,7 +307,7 @@ def matchit(formula, data=None, method="nearest", distance="glm", link="logit",
                                     discarded, std_caliper)
 
     ctx = SimpleNamespace(
-        treat=treat, n=n, data=data, rhs=rhs, covs=covs, distance=ps, distance_mat=dmat,
+        treat=treat, n=n, data=data, rhs=rhs, covs=covs, cem_ranges=cem_ranges, distance=ps, distance_mat=dmat,
         is_full_mahalanobis=is_full_mahalanobis, metric=metric, mahcovs=mahcovs,
         mahcovs_frame=mahcovs_fr, discarded=discarded,
         exact=D.exact_codes(exactcovs) if exactcovs is not None else None,

@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "C:\Users\famut\conda_tmp\fm9\journal\benchmark\pylibs\bench_lib.py", line 282, in <module>
+    main()
+  File "C:\Users\famut\conda_tmp\fm9\journal\benchmark\pylibs\bench_lib.py", line 244, in main
+    res = go()
+          ^^^^
+  File "C:\Users\famut\conda_tmp\fm9\journal\benchmark\pylibs\bench_lib.py", line 176, in go
+    return cm.match(d, treatment="treat", covariates=covs, random_state=1, **kw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\famut\conda_tmp\fm9\peers\Lib\site-packages\cohortmatch\api.py", line 351, in match
+    engine = _resolve_engine(
+             ^^^^^^^^^^^^^^^^
+  File "C:\Users\famut\conda_tmp\fm9\peers\Lib\site-packages\cohortmatch\api.py", line 915, in _resolve_engine
+    raise ValueError(
+ValueError: Matching 27,779 x 72,221 units needs ~16.0 GB for the dense distance matrix (limit 4.0 GB). Set caliper='auto' to enable the memory-efficient approximate algorithm, or raise memory_limit_gb to force the dense computation.

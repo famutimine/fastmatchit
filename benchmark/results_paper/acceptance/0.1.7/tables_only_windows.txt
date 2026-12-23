@@ -1,3 +1,0 @@
-[08:23:40] Tables, quoted numbers and Figure 3 from stored results
-[08:23:46]   C:\Users\famut\Desktop\fastmatchit\venv017_src\Scripts\python.exe C:\Users\famut\Desktop\fastmatchit\rev4b\replication\make_tables.py C:\Users\famut\Desktop\fastmatchit\rev4b\replication\output\tables --stored C:\Users\famut\Desktop\fastmatchit\rev4b\benchmark\results_paper
-[08:23:47] Done in 0.1 minutes, no failures. Outputs in C:\Users\famut\Desktop\fastmatchit\rev4b\replication\output

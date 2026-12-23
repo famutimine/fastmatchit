@@ -1,0 +1,12 @@
+{
+  "design": "optimal",
+  "n": 100000,
+  "vector_heap_limit_mib": 8192,
+  "exit_code": 1,
+  "pid": 25660,
+  "available_before": 12212576256,
+  "min_available": 11891388416,
+  "peak_rss": 299077632,
+  "process_seconds": 3.2030000000086147,
+  "status": "allocation failure"
+}
