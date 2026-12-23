@@ -128,6 +128,18 @@ def glm_binomial(X, y, weights=None, link="logit", maxit=25, epsilon=1e-8, colum
     sd = np.sqrt(np.maximum(_xtwx(X, np.ones(n))[0].diagonal() / n - ctr ** 2, 0.0))
     sd = X.std(axis=0) if n * p <= 5_000_000 else sd
     is_const = sd < 1e-12
+    # With the Cauchit link the working weights can collapse long after the
+    # first step. Centering a separating indicator then causes cancellation
+    # against the intercept. Keep binary columns sparse and use pivoted QR.
+    separated = False
+    if link == "cauchit":
+        for j in np.flatnonzero(~is_const):
+            col = X[:, j]
+            if np.all((col == 0) | (col == 1)):
+                ctr[j] = 0
+                exposed = y[(col == 1) & (w > 0)]
+                if exposed.size and (np.all(exposed == 0) or np.all(exposed == 1)):
+                    separated = True
     in_place = overwrite_x and X.flags.writeable and n * p > 20_000_000
     Xs = X if in_place else X.copy()
     for j in np.nonzero(~is_const)[0]:
@@ -158,13 +170,17 @@ def glm_binomial(X, y, weights=None, link="logit", maxit=25, epsilon=1e-8, colum
                 ill = _ill_conditioned(Xw_.T @ Xw_)
             # normal equations square the condition number: use an orthogonal solve when
             # the weighted design is ill conditioned (QR-like accuracy, as R's glm.fit)
-            beta_new = _lstsq(Xw_, z[good] * ww) if ill else _wls(Xw_, z[good] * ww)
+            if link == "cauchit":
+                from scipy.linalg import lstsq
+                beta_new = lstsq(Xw_, z[good] * ww, lapack_driver="gelsy")[0]
+            else:
+                beta_new = _lstsq(Xw_, z[good] * ww) if ill else _wls(Xw_, z[good] * ww)
             del Xw_
         else:
             A, b = _xtwx(Xs, ww2, z)
             if ill is None:
                 ill = _ill_conditioned(A)
-            beta_new = _tsqr_solve(Xs, np.sqrt(ww2), z) if ill else _solve_normal(A, b)
+            beta_new = _tsqr_solve(Xs, np.sqrt(ww2), z) if ill or link == "cauchit" else _solve_normal(A, b)
         del z
         eta_new = _rowwise_dot(Xs, beta_new)
         mu_new = L.linkinv(eta_new)
@@ -199,6 +215,7 @@ def glm_binomial(X, y, weights=None, link="logit", maxit=25, epsilon=1e-8, colum
         eta = _rowwise_dot(X, coef_orig)
         mu = L.linkinv(eta)
     out = GLMResult(coef_orig, eta, mu, link, converged, it, columns, dev)
+    out.separating_indicator = bool(separated)
     out.ill_conditioned = bool(ill)
     return out
 
@@ -222,11 +239,23 @@ def glm_binomial_blocked(design, y, weights=None, link="logit", maxit=25, epsilo
         ctr += design.block(s0, s0 + block, buf).sum(axis=0)
     ctr /= n
     ss = np.zeros(p)
+    binary = np.ones(p, dtype=bool)
+    counts = np.zeros((2, p), dtype=np.int64)
     for s0 in range(0, n, block):
         Xb = design.block(s0, s0 + block, buf)
         ss += ((Xb - ctr) ** 2).sum(axis=0)
+        if link == "cauchit":
+            binary &= np.all((Xb == 0) | (Xb == 1), axis=0)
+            for arm in (0, 1):
+                active = (y[s0:s0 + block] == arm) & (w[s0:s0 + block] > 0)
+                counts[arm] += np.sum(Xb[active] == 1, axis=0)
     sd = np.sqrt(ss / n)
     is_const = sd < 1e-12
+    separated = False
+    if link == "cauchit":
+        indicator = binary & ~is_const
+        ctr[indicator] = 0
+        separated = np.any(indicator & (counts.sum(axis=0) > 0) & (counts.min(axis=0) == 0))
     shift = np.where(is_const, 0.0, ctr)
     scale = np.where(is_const, 1.0, sd)
 
@@ -272,7 +301,7 @@ def glm_binomial_blocked(design, y, weights=None, link="logit", maxit=25, epsilo
         b = (braw - shift * swz) * inv
         if ill is None:
             ill = _ill_conditioned(A)
-        if ill:
+        if ill or link == "cauchit":
             # blockwise QR (TSQR) of the standardized weighted design: never forms X'WX
             R = None
             sq = np.sqrt(ww2)
@@ -312,6 +341,7 @@ def glm_binomial_blocked(design, y, weights=None, link="logit", maxit=25, epsilo
         eta[s0:s0 + block] = _rowwise_dot(design.block(s0, s0 + block, buf), coef_orig)
     mu = L.linkinv(eta)
     out = GLMResult(coef_orig, eta, mu, link, converged, it, list(design.columns), dev)
+    out.separating_indicator = bool(separated)
     out.ill_conditioned = bool(ill)
     return out
 

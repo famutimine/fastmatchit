@@ -1,0 +1,10 @@
+{
+ "started": "2026-12-22T09:58:33.962992",
+ "available": 9514409984,
+ "system_read0": 75783944704,
+ "exit": 0,
+ "peak_rss": 1805963264,
+ "min_available": 7751962624,
+ "wall_s": 12.5,
+ "system_read1": 75811854848
+}

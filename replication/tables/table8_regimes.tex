@@ -4,26 +4,26 @@
 \setlength{\tabcolsep}{3.5pt}
 \begin{tabular}{lrrrrrrrrr}
 \toprule
-Regime & \% & \multicolumn{7}{c}{1{,}000{,}000 units, seconds} & 100{,}000 \\
-\cmidrule(lr){3-9}
- & treated & Nearest & Within & Optimal & Full & Full, & Quick & CEM & Mahala- \\
- & & & factor & pair & & caliper & & & nobis \\
+ & & \multicolumn{7}{c}{One million units (s)} & 100{,}000 (s) \\
+\cmidrule(lr){3-9}\cmidrule(lr){10-10}
+Regime & Treated & NN & Within & Optimal & Full & Full, & Quick & CEM & Mahal. \\
+ & (\%) & & factor & pair & & caliper & & & \\
 \midrule
-Baseline, seed 1 & 23 & 1.7 & 1.7 & 2.3 & 7.7 & 8.4 & 1.8 & 0.42 & 1.6 \\
-Baseline, seed 2 & 23 & 1.7 & 1.7 & 2.3 & 7.3 & 7.6 & 1.8 & 0.41 & 1.4 \\
-Baseline, seed 3 & 23 & 1.7 & 1.7 & 2.3 & 5.8 & 6.5 & 1.8 & 0.43 & 1.4 \\
-8\% treated & 8 & 1.9 & 2.0 & 2.1 & 6.1 & 7.2 & 2.2 & 0.41 & 0.73 \\
-48\% treated & 48 & 2.0 & 2.0 & 3.4 & 7.6 & 7.6 & 1.9 & 0.45 & 9.2 \\
-Poor overlap & 33 & 2.3 & 2.3 & 3.1 & 8.0 & 7.9 & 2.2 & 0.43 & 5.2 \\
-Tied scores & 29 & 15 & 15 & 2.4 & 23 & 22 & 1.7 & 0.40 & 9.8 \\
-500-level factor & 23 & 1.5 & 1.6 & 2.1 & 5.6 & 7.2 & 1.6 & 0.39 & 0.90 \\
-20 covariates & 27 & 2.2 & 2.3 & 3.2 & 7.8 & 8.2 & 2.2 & 2.1 & 143 \\
-Scarce controls (1.2:1) & 45 & 2.1 & 2.3 & 3.4 & 7.9 & 7.8 & 2.0 & 0.45 & 8.6 \\
+Baseline, seed 1 & 23 & 1.8 & 1.8 & 2.5 & 7.8 & 9.4 & 1.9 & 0.18 & 1.8 \\
+Baseline, seed 2 & 23 & 1.8 & 1.9 & 2.5 & 7.8 & 8.3 & 1.8 & 0.18 & 1.5 \\
+Baseline, seed 3 & 23 & 1.8 & 1.9 & 2.4 & 6.3 & 7.1 & 1.8 & 0.18 & 1.5 \\
+8\% treated & 8 & 2.0 & 2.1 & 2.2 & 6.6 & 7.7 & 2.2 & 0.15 & 0.63 \\
+48\% treated & 48 & 2.1 & 2.2 & 3.6 & 8.2 & 8.3 & 1.9 & 0.20 & 9.7 \\
+Poor overlap & 33 & 2.3 & 2.4 & 3.3 & 8.7 & 8.6 & 2.3 & 0.19 & 5.7 \\
+Tied scores & 29 & 17 & 17 & 2.5 & 28 & 25 & 1.7 & 0.17 & 13 \\
+500-level factor & 23 & 1.6 & 1.7 & 2.3 & 6.0 & 8.0 & 1.7 & 0.16 & 0.78 \\
+20 covariates & 27 & 2.3 & 2.3 & 3.0 & 8.5 & 8.9 & 2.3 & 0.35 & 169 \\
+Scarce controls (1.2:1) & 45 & 2.3 & 2.4 & 3.6 & 8.5 & 9.5 & 2.5 & 0.25 & 9.0 \\
 \bottomrule
 \end{tabular}
 \caption{\label{tab:regimes} \pkg{fastmatchit} across data regimes, one thread: time of the
 second call in a fresh process. The regimes are described in Section~\ref{sec:scale}; each
 changes one or two features of the simulation, and the realized sample differs between
-regimes. ``Within factor'': nearest neighbor within the levels of the factor. Mahalanobis
+regimes. NN denotes nearest neighbor and Mahal. denotes Mahalanobis. ``Within factor'': nearest neighbor within the levels of the factor. Mahalanobis
 matching uses all covariates (6, or 20) and was run at 100{,}000 units only.}
 \end{table}

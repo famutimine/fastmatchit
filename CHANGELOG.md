@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.11
+
+* Use orthogonal solves for the Cauchit link and flag separating indicators.
+* Check tied generalized full and k:k CEM decisions against R and add crossed-score tests.
+* Encode CEM strata in row blocks with mixed-radix integer keys. Compress
+  the sorted prefix before it can overflow. Preserve sorted subclass labels.
+* Reuse finite-value checks for large float columns to obtain bin ranges.
+  Avoid deep-copying the model frame and repeated sorting of the same prefixes.
+* Add tests for boundaries, ordered labels, overflow, strided arrays and
+  non-finite inputs. The matching interface and dependencies are unchanged.
+
 ## 0.1.10 (2026-12-21)
 
 * Reject nonfinite score vectors before matching. A missing score or infinite score

@@ -37,3 +37,15 @@ def test_figure3_plots_the_recorded_observations(tmp_path):
     new = (tmp_path / "figure3_points.csv").read_bytes()
     ref = (ROOT / "replication" / "figure3_points.csv").read_bytes().replace(b"\r\n", b"\n")
     assert new == ref
+
+@pytest.mark.parametrize("missing", ["common/1_cal_ms.diff", "large/2_two_ms.diff", "large/3_nn_fm.json"])
+def test_incomplete_direct_records_fail(tmp_path, missing):
+    import shutil
+    direct = ROOT / "benchmark" / "head_to_head"
+    records = tmp_path / "recorded"
+    shutil.copytree(direct / "recorded", records)
+    (records / missing).unlink()
+    result = subprocess.run([sys.executable, str(direct / "summarize.py"), str(records)],
+                            cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert pathlib.Path(missing).name in result.stderr

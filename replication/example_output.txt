@@ -1,0 +1,72 @@
+\begin{CodeOutput}
+      treat  age  educ    race  married  nodegree  re74  re75       re78
+NSW1      1   37    11   black        1         1   0.0   0.0   9930.046
+NSW2      1   22     9  hispan        0         1   0.0   0.0   3595.894
+NSW3      1   30    12   black        0         0   0.0   0.0  24909.450
+\end{CodeOutput}
+\begin{CodeOutput}
+             Means Treated  Means Control  Std. Mean Diff.
+distance             0.577          0.182            1.794
+age                 25.816         28.030           -0.309
+educ                10.346         10.235            0.055
+race_black           0.843          0.203            1.762
+race_hispan          0.059          0.142           -0.350
+race_white           0.097          0.655           -1.882
+married              0.189          0.513           -0.826
+nodegree             0.708          0.597            0.245
+re74              2095.574       5619.237           -0.721
+re75              1532.055       2466.484           -0.290
+\end{CodeOutput}
+\begin{CodeOutput}
+A `matchit` object
+ - method: 1:1 nearest neighbor matching without replacement
+ - distance: Propensity score
+             - estimated with logistic regression
+ - number of obs.: 614 (original), 370 (matched)
+ - target estimand: ATT
+ - covariates: age, educ, race, married, nodegree, re74, re75
+\end{CodeOutput}
+\begin{CodeOutput}
+             Means Treated  Means Control  Std. Mean Diff.
+distance             0.577          0.363            0.974
+age                 25.816         25.303            0.072
+educ                10.346         10.605           -0.129
+race_black           0.843          0.470            1.026
+race_hispan          0.059          0.216           -0.663
+race_white           0.097          0.314           -0.730
+married              0.189          0.211           -0.055
+nodegree             0.708          0.638            0.155
+re74              2095.574       2342.108           -0.050
+re75              1532.055       1614.745           -0.026
+\end{CodeOutput}
+\begin{CodeOutput}
+             Means Treated  Means Control  Std. Mean Diff.
+distance             0.577          0.576            0.006
+age                 25.816         24.674            0.160
+educ                10.346         10.390           -0.022
+race_black           0.843          0.835            0.024
+race_hispan          0.059          0.061           -0.007
+race_white           0.097          0.104           -0.024
+married              0.189          0.132            0.147
+nodegree             0.708          0.707            0.002
+re74              2095.574       2408.478           -0.064
+re75              1532.055       1568.740           -0.011
+\end{CodeOutput}
+\begin{CodeOutput}
+Treatment effect (g-computation on a weighted outcome regression)
+ Outcome: re78   Treatment: treat
+
+Estimand     Estimate  Std. Error       t  Pr(>|t|)       2.5 %      97.5 %
+ATT              1891       798.7    2.37     0.035       152.7        3629
+
+ Covariate adjustment: treatment x covariate interactions with 9 covariates
+ Standard errors: cluster-robust (CR2), clustered on subclass; t interval
+ with 12.1 Satterthwaite df
+ Sample: 614 rows (185 treated, 429 control)
+ Clusters: subclass 101
+\end{CodeOutput}
+\begin{CodeOutput}
+           Control  Treated
+Matched      159.0    159.0
+Unmatched    270.0     26.0
+\end{CodeOutput}

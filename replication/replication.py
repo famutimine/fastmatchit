@@ -8,9 +8,8 @@ Inference in Python".
           enforces it. With --run-r the R references are rebuilt first.
   Part 3  Solver, tie, thread, GLM and effect-estimation tests (Sections 3 and 5) and the
           coverage study of Table 5 (2,000 outcome vectors per design with --quick).
-  Part 4  Speed against R MatchIt on simulated data, 1,000 to 100,000 units (Table 6 and
-          Figure 3 up to 100,000 units). Needs R with MatchIt and optmatch; without R only
-          fastmatchit is timed.
+  Part 4  Optional fresh measurements through 100,000 units, with R if present.
+          The article reports only fastmatchit scaling for this grid.
   Part 5  fastmatchit alone at the largest size of Table 6 (1,000,000 units).
 
 Usage (from the repository root):
@@ -125,28 +124,40 @@ def part1():
         wc = md2.weights[md2.treat == 0]
         print("largest control weight:", round(float(wc.max()), 1),
               "share of ten largest:", round(float(wc.nlargest(10).sum() / wc.sum()), 3))
-        # sensitivity analyses: HC1 (MatchIt's documented estimator), nearest neighbor, and
-        # the replayed full-matching partition returned by version 0.1.5 (same total distance)
+        # sensitivity analyses: the HC1 option, nearest neighbor, and
+        # equal-score exchange with the same total distance
         print("HC1 standard error:", m2.estimate_effect("re78", vcov="cluster"))
         e1 = m1.estimate_effect("re78")
         print("1:1 nearest:", round(e1.estimate), round(e1.std_error))
         from fastmatchit._weights import weights_from_subclass, make_sum_to_n
-        old = pd.read_csv(ROOT / "replication" / "data" / "lalonde_full_v0.1.5_subclass.csv",
-                          index_col=0, dtype={"subclass": str})["subclass"].reindex(lalonde.index)
-        codes = pd.factorize(old, sort=False)[0]
+        # For a sensitivity analysis, exchange the first pair with equal scores
+        # and the same treatment, but different full-matching weights.
         t = lalonde["treat"].to_numpy()
-        w_old = make_sum_to_n(weights_from_subclass(codes, t, "ATT"), t)
-        md_old = lalonde.assign(weights=w_old, subclass=codes)
-        cost_old = 0.0
         x = m2.distance.to_numpy()
-        for sc in np.unique(codes[codes >= 0]):
-            mem = np.nonzero(codes == sc)[0]
-            cost_old += np.abs(x[mem][t[mem] == 1][:, None] - x[mem][t[mem] == 0][None, :]).sum()
-        e_old = m2.estimate_effect("re78", data=md_old)
-        print("version 0.1.5 partition: total distance", round(cost_old, 8),
-              "current", round(m2.solver_info[0]["objective"], 8),
-              "ATT", round(e_old.estimate), "SE", round(e_old.std_error))
+        codes = pd.factorize(m2.subclass,sort=False)[0]
+        i,j = next((i,j) for i in range(len(x)) for j in range(i+1,len(x))
+                   if t[i]==t[j] and x[i]==x[j] and m2.weights.iloc[i]!=m2.weights.iloc[j])
+        codes[i],codes[j]=codes[j],codes[i]
+        w_alt=make_sum_to_n(weights_from_subclass(codes,t,"ATT"),t)
+        md_alt=lalonde.assign(weights=w_alt,subclass=codes)
+        cost_alt=0.0
+        for sc in np.unique(codes[codes>=0]):
+            mem=np.nonzero(codes==sc)[0]
+            cost_alt+=np.abs(x[mem][t[mem]==1][:,None]-x[mem][t[mem]==0][None,:]).sum()
+        e_alt=m2.estimate_effect("re78",data=md_alt)
+        assert np.isclose(cost_alt,m2.solver_info[0]["objective"],rtol=0,atol=1e-10)
+        print("Equal-score exchange at one-based rows", i+1,j+1, "objective", round(cost_alt,8),
+              "ATT",round(e_alt.estimate),"SE",round(e_alt.std_error))
     (OUT / "section4_output.txt").write_text(buf.getvalue())
+    import re
+    article = (ROOT / "replication" / "example_output.txt").read_text(encoding="utf8")
+    blocks = re.findall(r"\\begin{CodeOutput}(.*?)\\end{CodeOutput}", article, re.S)
+    if len(blocks) != 7:
+        fail("illustration", "Expected seven printed output blocks")
+    output = " ".join(buf.getvalue().split())
+    for index, block in enumerate(blocks, start=1):
+        if " ".join(block.split()) not in output:
+            fail("illustration", f"Printed output block {index} differs from the article")
     print(buf.getvalue())
 
 
@@ -428,11 +439,16 @@ def part5(n):
 # --------------------------------------------------------------------------- stored results
 
 def tables_only():
-    """Tables 3 to 9, the numbers quoted in the text and Figure 3 from the stored results in
+    """Tables 3 to 10, the numbers quoted in the text and Figure 3 from the stored results in
     benchmark/results_paper (LaTeX fragments in output/tables, data files beside them)."""
     log("Tables, quoted numbers and Figure 3 from stored results")
     sys.path.insert(0, str(ROOT / "benchmark"))
     from plot_paper_figure import draw
+    import hashlib
+    manifest = json.loads((ROOT / "replication" / "records.json").read_text(encoding="utf8"))
+    for path, expected in manifest.items():
+        if hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != expected:
+            raise ValueError(f"Study record changed: {path}")
     draw(STORED, OUT / "figure3_speed.pdf")
     # the plotted observations of Figure 3 must equal the committed record
     pts = ROOT / "replication" / "figure3_points.csv"
@@ -441,6 +457,12 @@ def tables_only():
         fail("figure", "plotted observations of Figure 3 differ from replication/figure3_points.csv")
     run("tables", [sys.executable, ROOT / "replication" / "make_tables.py", OUT / "tables",
                    "--stored", STORED], "tables_log.txt")
+    direct = ROOT / "benchmark" / "head_to_head"
+    subprocess.run([sys.executable, str(direct / "summarize.py"), str(direct / "recorded")],
+                   cwd=OUT, check=True)
+    for name in ["table10_direct.tex", "trials.csv"]:
+        if (OUT / name).read_bytes().replace(b"\r\n", b"\n") != (direct / name).read_bytes().replace(b"\r\n", b"\n"):
+            fail("direct comparison", name + " differs from the supplied record")
     # the regenerated files must equal the copies the manuscript includes
     ref = ROOT / "replication" / "tables"
     for f in sorted(ref.iterdir()):
@@ -477,6 +499,8 @@ def main():
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     import fastmatchit
+    if fastmatchit.__version__ != "0.1.11":
+        raise RuntimeError("Use fastmatchit 0.1.11 for these replication materials.")
     info = dict(python=sys.version.split()[0], platform=platform.platform(),
                 fastmatchit=fastmatchit.__version__, numpy=np.__version__, pandas=pd.__version__,
                 started=time.strftime("%Y-%m-%d %H:%M"))

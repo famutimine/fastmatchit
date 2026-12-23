@@ -1,0 +1,4 @@
+n = 10000: 2815 treated, 7185 control (scipy solve 0.1 s)
+exact optimum (scipy)     = 2.561712
+fastmatchit total distance = 2.561712
+R MatchIt total distance   = 3.608249

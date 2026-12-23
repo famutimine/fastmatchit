@@ -73,6 +73,10 @@ def estimate_ps(kind, link, formula_rhs, data, treat, s_weights=None, estimand="
 
 def _glm_warnings(res):
     """The warnings R's glm.fit gives, so problems in the score model are visible."""
+    if getattr(res, "separating_indicator", False):
+        warnings.warn("Cauchit: a binary predictor is positive in only one treatment group "
+                      "(separation). Numerical convergence does not imply finite maximum "
+                      "likelihood coefficients. Check overlap.", RuntimeWarning, stacklevel=4)
     if not res.converged:
         warnings.warn("glm: algorithm did not converge", RuntimeWarning, stacklevel=4)
     eps = 10 * np.finfo(float).eps
